@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { BookPlus, Trash2, CheckCircle2, Bell, XCircle, Clock, Sparkles } from 'lucide-react';
+import { BookPlus, Trash2, CheckCircle2, Bell, XCircle, Clock, Sparkles, Search, BellRing } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
+import { DEFAULT_BOOK_IMAGE } from '@/lib/storage';
 import {
   fetchBookRequests,
   insertBookRequest,
@@ -17,14 +18,22 @@ const conditionLabels: Record<number, string> = {
 };
 
 export default function BookRequestPage() {
-  const { user, loading } = useAuth();
+  const { user, profile, loading } = useAuth();
   const navigate = useNavigate();
   const [requests, setRequests] = useState<BookRequestRow[]>([]);
   const [notifications, setNotifications] = useState<NotificationWithBook[]>([]);
   const [dataLoading, setDataLoading] = useState(true);
-  const [form, setForm] = useState({ title: '', author: '', subject: '', courseCode: '', isbn: '' });
+  const [form, setForm] = useState({
+    title: '',
+    courseCode: '',
+    author: '',
+    preferredCondition: 'Any',
+    maxPrice: '',
+    whatsappNumber: '',
+  });
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
   const loadData = async (userId: string) => {
     try {
@@ -52,23 +61,44 @@ export default function BookRequestPage() {
     return () => { mounted = false; };
   }, [user]);
 
+  const validateWhatsApp = (num: string): boolean => {
+    return /^\+\d{10,15}$/.test(num.trim());
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setError(null);
+    setSuccessMsg(null);
+
     if (!form.title.trim()) {
       setError('Book title is required');
       return;
     }
-    setError(null);
+    if (!form.courseCode.trim()) {
+      setError('Course code is required');
+      return;
+    }
+    if (!form.whatsappNumber.trim()) {
+      setError('WhatsApp number is required');
+      return;
+    }
+    if (!validateWhatsApp(form.whatsappNumber)) {
+      setError('WhatsApp number must include country code (e.g. +91XXXXXXXXXX)');
+      return;
+    }
+
     setSubmitting(true);
     try {
       await insertBookRequest({
         title: form.title.trim(),
         author: form.author.trim() || undefined,
-        subject: form.subject.trim() || undefined,
-        course_code: form.courseCode.trim() || undefined,
-        isbn: form.isbn.trim() || undefined,
+        course_code: form.courseCode.trim(),
+        preferred_condition: form.preferredCondition,
+        max_price: form.maxPrice.trim() ? Number(form.maxPrice) : null,
+        whatsapp_number: form.whatsappNumber.trim(),
       });
-      setForm({ title: '', author: '', subject: '', courseCode: '', isbn: '' });
+      setForm({ title: '', courseCode: '', author: '', preferredCondition: 'Any', maxPrice: '', whatsappNumber: '' });
+      setSuccessMsg('Your request has been saved! We\'ll notify you on WhatsApp the moment this book becomes available.');
       if (user) await loadData(user.id);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to add request');
@@ -113,9 +143,9 @@ export default function BookRequestPage() {
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8">
       <div className="mb-6">
-        <h1 className="text-2xl font-bold text-gray-900">Book Requests & Notifications</h1>
+        <h1 className="text-2xl font-bold text-gray-900">My Wanted Books</h1>
         <p className="mt-1 text-gray-500">
-          Tell us which books you need. Our AI agent will notify you on WhatsApp when a matching book is listed.
+          Tell us which books you need. We'll notify you on WhatsApp the moment a matching book is listed.
         </p>
       </div>
 
@@ -138,6 +168,16 @@ export default function BookRequestPage() {
               />
             </div>
             <div>
+              <label className="text-sm font-medium text-gray-700">Course code *</label>
+              <input
+                value={form.courseCode}
+                onChange={(e) => setForm((f) => ({ ...f, courseCode: e.target.value }))}
+                placeholder="e.g. MA101"
+                className="mt-1.5 w-full rounded-xl border border-gray-200 px-4 py-2.5 focus:outline-none focus:border-emerald-400"
+                required
+              />
+            </div>
+            <div>
               <label className="text-sm font-medium text-gray-700">Author (optional)</label>
               <input
                 value={form.author}
@@ -148,42 +188,57 @@ export default function BookRequestPage() {
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="text-sm font-medium text-gray-700">Subject (optional)</label>
-                <input
-                  value={form.subject}
-                  onChange={(e) => setForm((f) => ({ ...f, subject: e.target.value }))}
-                  placeholder="e.g. Mathematics"
+                <label className="text-sm font-medium text-gray-700">Preferred condition</label>
+                <select
+                  value={form.preferredCondition}
+                  onChange={(e) => setForm((f) => ({ ...f, preferredCondition: e.target.value }))}
                   className="mt-1.5 w-full rounded-xl border border-gray-200 px-4 py-2.5 focus:outline-none focus:border-emerald-400"
-                />
+                >
+                  <option value="Any">Any</option>
+                  <option value="Like New">Like New</option>
+                  <option value="Good">Good</option>
+                  <option value="Fair">Fair</option>
+                  <option value="Poor">Poor</option>
+                </select>
               </div>
               <div>
-                <label className="text-sm font-medium text-gray-700">Course code (optional)</label>
+                <label className="text-sm font-medium text-gray-700">Max price (₹, optional)</label>
                 <input
-                  value={form.courseCode}
-                  onChange={(e) => setForm((f) => ({ ...f, courseCode: e.target.value }))}
-                  placeholder="e.g. MA101"
+                  type="number"
+                  min={0}
+                  value={form.maxPrice}
+                  onChange={(e) => setForm((f) => ({ ...f, maxPrice: e.target.value }))}
+                  placeholder="e.g. 500"
                   className="mt-1.5 w-full rounded-xl border border-gray-200 px-4 py-2.5 focus:outline-none focus:border-emerald-400"
                 />
               </div>
             </div>
             <div>
-              <label className="text-sm font-medium text-gray-700">ISBN (optional)</label>
+              <label className="text-sm font-medium text-gray-700">WhatsApp number *</label>
               <input
-                value={form.isbn}
-                onChange={(e) => setForm((f) => ({ ...f, isbn: e.target.value }))}
-                placeholder="e.g. 9788175961817"
+                value={form.whatsappNumber}
+                onChange={(e) => {
+                  const val = e.target.value.replace(/[^\d+]/g, '');
+                  setForm((f) => ({ ...f, whatsappNumber: val }));
+                }}
+                placeholder="+91XXXXXXXXXX"
                 className="mt-1.5 w-full rounded-xl border border-gray-200 px-4 py-2.5 focus:outline-none focus:border-emerald-400"
+                required
               />
+              <p className="mt-1 text-xs text-gray-400">Include your country code, e.g. +91 for India</p>
             </div>
 
             {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600">{error}</p>}
+            {successMsg && (
+              <p className="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-700">{successMsg}</p>
+            )}
 
             <button
               type="submit"
               disabled={submitting}
               className="w-full rounded-xl bg-emerald-600 px-4 py-3 font-semibold text-white hover:bg-emerald-700 transition-colors disabled:opacity-60"
             >
-              {submitting ? 'Adding…' : 'Add request'}
+              {submitting ? 'Submitting…' : 'Submit Request'}
             </button>
           </form>
         </div>
@@ -197,43 +252,63 @@ export default function BookRequestPage() {
             <p className="text-gray-500 text-sm">No requests yet. Add a book you need and we'll notify you when it's listed.</p>
           ) : (
             <div className="space-y-3">
-              {requests.map((r) => (
-                <div key={r.id} className="rounded-xl border border-gray-100 p-4">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex-1 min-w-0">
-                      <p className="font-medium text-gray-900 truncate">{r.title}</p>
-                      <p className="text-xs text-gray-500">
-                        {r.author && <span>by {r.author} · </span>}
-                        {r.course_code && <span>{r.course_code} · </span>}
-                        {r.subject ?? 'General'}
-                      </p>
+              {requests.map((r) => {
+                const isNotified = r.status === 'notified';
+                const isFulfilled = r.status === 'fulfilled';
+                return (
+                  <div key={r.id} className={`rounded-xl border p-4 ${isNotified ? 'border-emerald-200 bg-emerald-50/40' : 'border-gray-100'}`}>
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex-1 min-w-0">
+                        <p className="font-medium text-gray-900 truncate">{r.title}</p>
+                        <p className="text-xs text-gray-500">
+                          {r.course_code}
+                          {r.author && <span> · by {r.author}</span>}
+                        </p>
+                        <div className="mt-1 flex flex-wrap gap-2 text-xs text-gray-400">
+                          {r.preferred_condition && r.preferred_condition !== 'Any' && (
+                            <span>Condition: {r.preferred_condition}</span>
+                          )}
+                          {r.max_price != null && (
+                            <span>Max: ₹{Number(r.max_price).toLocaleString('en-IN')}</span>
+                          )}
+                          {r.whatsapp_number && (
+                            <span>WhatsApp: {r.whatsapp_number}</span>
+                          )}
+                        </div>
+                      </div>
+                      <span className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-medium ${
+                        isNotified ? 'bg-emerald-100 text-emerald-700'
+                        : isFulfilled ? 'bg-gray-100 text-gray-500'
+                        : r.status === 'cancelled' ? 'bg-red-50 text-red-500'
+                        : 'bg-amber-100 text-amber-700'
+                      }`}>
+                        {isNotified ? 'Found - Notified' : isFulfilled ? 'Fulfilled' : r.status === 'cancelled' ? 'Cancelled' : 'Still Looking'}
+                      </span>
                     </div>
-                    <span className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-medium ${
-                      r.status === 'active' ? 'bg-emerald-100 text-emerald-700'
-                      : r.status === 'fulfilled' ? 'bg-gray-100 text-gray-500'
-                      : 'bg-red-50 text-red-500'
-                    }`}>
-                      {r.status}
-                    </span>
-                  </div>
-                  <div className="mt-2 flex items-center gap-2">
-                    {r.status === 'active' && (
-                      <button
-                        onClick={() => handleFulfill(r.id)}
-                        className="flex items-center gap-1 rounded-lg bg-gray-100 px-2.5 py-1 text-xs font-medium text-gray-600 hover:bg-gray-200"
-                      >
-                        <CheckCircle2 size={13} /> Mark fulfilled
-                      </button>
+                    {isNotified && r.notified_at && (
+                      <p className="mt-2 flex items-center gap-1 text-xs font-medium text-emerald-600">
+                        <BellRing size={13} /> Notified via WhatsApp on {new Date(r.notified_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
+                      </p>
                     )}
-                    <button
-                      onClick={() => handleDelete(r.id)}
-                      className="flex items-center gap-1 rounded-lg bg-red-50 px-2.5 py-1 text-xs font-medium text-red-500 hover:bg-red-100"
-                    >
-                      <Trash2 size={13} /> Remove
-                    </button>
+                    <div className="mt-2 flex items-center gap-2">
+                      {r.status === 'active' && (
+                        <button
+                          onClick={() => handleFulfill(r.id)}
+                          className="flex items-center gap-1 rounded-lg bg-gray-100 px-2.5 py-1 text-xs font-medium text-gray-600 hover:bg-gray-200"
+                        >
+                          <CheckCircle2 size={13} /> Mark fulfilled
+                        </button>
+                      )}
+                      <button
+                        onClick={() => handleDelete(r.id)}
+                        className="flex items-center gap-1 rounded-lg bg-red-50 px-2.5 py-1 text-xs font-medium text-red-500 hover:bg-red-100"
+                      >
+                        <Trash2 size={13} /> Remove Request
+                      </button>
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>
@@ -253,7 +328,7 @@ export default function BookRequestPage() {
           <div className="rounded-2xl bg-white border border-gray-200 p-8 text-center">
             <Bell size={32} className="mx-auto text-gray-300" />
             <p className="mt-3 text-gray-500">
-              No notifications yet. When a book matching your requests is listed, you'll see it here and receive a WhatsApp message if you've given consent.
+              No notifications yet. When a book matching your requests is listed, you'll see it here and receive a WhatsApp message.
             </p>
           </div>
         ) : (
@@ -261,9 +336,7 @@ export default function BookRequestPage() {
             {notifications.map((n) => (
               <div key={n.id} className="rounded-2xl bg-white border border-gray-200 p-5 shadow-sm">
                 <div className="flex items-start gap-4">
-                  {n.book?.images?.[0] && (
-                    <img src={n.book.images[0]} alt={n.book.title} className="h-16 w-16 rounded-lg object-cover shrink-0" />
-                  )}
+                  <img src={n.book?.images?.[0] || DEFAULT_BOOK_IMAGE} alt={n.book?.title ?? 'Book'} className="h-16 w-16 rounded-lg object-cover shrink-0" />
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2">
                       <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-semibold text-emerald-700">

@@ -6,6 +6,7 @@ import { profileToSeller, bookRowToBook } from '@/lib/types';
 import type { BookWithSeller, TransactionWithDetails } from '@/lib/types';
 import type { Book } from '@/data/types';
 import { useAuth } from '@/lib/auth';
+import { DEFAULT_BOOK_IMAGE } from '@/lib/storage';
 import StarRating from '@/components/StarRating';
 import BookCard from '@/components/BookCard';
 import Spinner from '@/components/Spinner';
@@ -113,7 +114,7 @@ export default function BookDetailPage() {
         {/* Image gallery */}
         <div>
           <div className="relative aspect-[4/3] rounded-2xl overflow-hidden bg-gray-100 border border-gray-200">
-            <img src={bookRow.images[activeImg] ?? bookRow.images[0]} alt={bookRow.title} className="h-full w-full object-cover" />
+            <img src={bookRow.images[activeImg] ?? bookRow.images[0] ?? DEFAULT_BOOK_IMAGE} alt={bookRow.title} className="h-full w-full object-cover" />
             {bookRow.images.length > 1 && (
               <>
                 <button
@@ -141,7 +142,7 @@ export default function BookDetailPage() {
                     i === activeImg ? 'border-emerald-500' : 'border-transparent opacity-70 hover:opacity-100'
                   }`}
                 >
-                  <img src={src} alt={`thumb ${i}`} className="h-full w-full object-cover" />
+                  <img src={src || DEFAULT_BOOK_IMAGE} alt={`thumb ${i}`} className="h-full w-full object-cover" />
                 </button>
               ))}
             </div>

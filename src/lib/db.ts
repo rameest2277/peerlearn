@@ -360,6 +360,9 @@ export async function insertBookRequest(input: {
   subject?: string;
   course_code?: string;
   isbn?: string;
+  preferred_condition?: string;
+  max_price?: number | null;
+  whatsapp_number?: string;
 }): Promise<BookRequestRow | null> {
   const { data, error } = await supabase
     .from('book_requests')
@@ -369,6 +372,9 @@ export async function insertBookRequest(input: {
       subject: input.subject?.trim() || null,
       course_code: input.course_code?.trim() || null,
       isbn: input.isbn?.trim() || null,
+      preferred_condition: input.preferred_condition ?? 'Any',
+      max_price: input.max_price ?? null,
+      whatsapp_number: input.whatsapp_number?.trim() || null,
     })
     .select('*')
     .single();
@@ -378,7 +384,7 @@ export async function insertBookRequest(input: {
 
 export async function updateBookRequestStatus(
   requestId: string,
-  status: 'active' | 'fulfilled' | 'cancelled'
+  status: 'active' | 'fulfilled' | 'cancelled' | 'notified'
 ): Promise<void> {
   const { error } = await supabase.from('book_requests').update({ status }).eq('id', requestId);
   if (error) throw error;

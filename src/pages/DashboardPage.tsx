@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { BookOpen, ArrowDownLeft, ArrowUpRight, Leaf, TrendingUp, Recycle, Clock, CheckCircle2, XCircle, Plus, Bell, Sparkles } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
+import { DEFAULT_BOOK_IMAGE } from '@/lib/storage';
 import { fetchBooksByOriginalOwner, fetchBooksBySeller, fetchTransactionsForUser, fetchNotifications, fetchBookRequests } from '@/lib/db';
 import type { BookRow, TransactionWithDetails, NotificationWithBook, BookRequestRow } from '@/lib/types';
 import StarRating from '@/components/StarRating';
@@ -144,7 +145,7 @@ export default function DashboardPage() {
                     to={`/book/${b.id}`}
                     className="flex items-center gap-3 rounded-xl border border-gray-100 p-3 hover:border-emerald-200 hover:bg-emerald-50/30 transition-colors"
                   >
-                    <img src={b.images[0]} alt={b.title} className="h-14 w-14 rounded-lg object-cover" />
+                    <img src={b.images[0] || DEFAULT_BOOK_IMAGE} alt={b.title} className="h-14 w-14 rounded-lg object-cover" />
                     <div className="flex-1 min-w-0">
                       <p className="font-medium text-gray-900 truncate">{b.title}</p>
                       <p className="text-xs text-gray-500">{b.course_code} · {conditionLabels[b.condition]}</p>

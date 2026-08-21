@@ -4,12 +4,19 @@ import { Upload, X, CheckCircle2, ImagePlus, BookOpen } from 'lucide-react';
 import StarRating from '@/components/StarRating';
 import { useAuth } from '@/lib/auth';
 import { insertBook, triggerMatchNotify } from '@/lib/db';
+import { uploadBookImages, DEFAULT_BOOK_IMAGE } from '@/lib/storage';
 
 const placeholderImages = [
   'https://images.pexels.com/photos/7054526/pexels-photo-7054526.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',
   'https://images.pexels.com/photos/5226070/pexels-photo-5226070.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',
   'https://images.pexels.com/photos/327882/pexels-photo-327882.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',
 ];
+
+interface PhotoEntry {
+  file: File | null;
+  preview: string;
+  isPlaceholder: boolean;
+}
 
 export default function ListBookPage() {
   const navigate = useNavigate();
@@ -26,9 +33,10 @@ export default function ListBookPage() {
     description: '',
     isFree: false,
   });
-  const [photos, setPhotos] = useState<string[]>([]);
+  const [photos, setPhotos] = useState<PhotoEntry[]>([]);
   const [submitted, setSubmitted] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [uploading, setUploading] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   const update = (key: keyof typeof form, value: string | number | boolean) =>
@@ -38,13 +46,20 @@ export default function ListBookPage() {
     if (!files) return;
     const next = [...photos];
     Array.from(files).forEach((file) => {
-      if (next.length < 3) next.push(URL.createObjectURL(file));
+      if (next.length < 3) {
+        next.push({ file, preview: URL.createObjectURL(file), isPlaceholder: false });
+      }
     });
     setPhotos(next);
   };
 
   const removePhoto = (idx: number) =>
     setPhotos((p) => p.filter((_, i) => i !== idx));
+
+  const addPlaceholder = () => {
+    if (photos.length >= 3) return;
+    setPhotos((p) => [...p, { file: null, preview: placeholderImages[p.length], isPlaceholder: true }]);
+  };
 
   const validate = () => {
     const e: Record<string, string> = {};
@@ -65,7 +80,16 @@ export default function ListBookPage() {
       return;
     }
     setSubmitting(true);
+    setUploading(true);
     try {
+      const imageUrls = await uploadBookImages(
+        photos.filter((p) => p.file !== null).map((p) => p.file!)
+      );
+      const placeholderUrls = photos.filter((p) => p.isPlaceholder).map((p) => p.preview);
+      const allImages = [...imageUrls, ...placeholderUrls];
+
+      const finalImages = allImages.length > 0 ? allImages : [DEFAULT_BOOK_IMAGE];
+
       const book = await insertBook({
         title: form.title.trim(),
         author: form.author.trim(),
@@ -76,12 +100,11 @@ export default function ListBookPage() {
         condition: form.condition,
         price: form.isFree ? 0 : Number(form.price),
         is_free: form.isFree,
-        images: photos,
+        images: finalImages,
         description: form.description.trim() || undefined,
         distance_km: Math.round(Math.random() * 15 * 10) / 10,
       });
       setSubmitted(true);
-      // Trigger AI matching agent in the background (non-blocking)
       if (book) {
         triggerMatchNotify(book.id).catch(() => {});
       }
@@ -89,6 +112,7 @@ export default function ListBookPage() {
       setErrors({ submit: err instanceof Error ? err.message : 'Failed to list book.' });
     } finally {
       setSubmitting(false);
+      setUploading(false);
     }
   };
 
@@ -274,7 +298,7 @@ export default function ListBookPage() {
                 <div key={slot} className="relative aspect-square">
                   {photo ? (
                     <>
-                      <img src={photo} alt={`upload ${slot}`} className="h-full w-full rounded-xl object-cover" />
+                      <img src={photo.preview} alt={`upload ${slot}`} className="h-full w-full rounded-xl object-cover" />
                       <button
                         type="button"
                         onClick={() => removePhoto(slot)}
@@ -312,7 +336,7 @@ export default function ListBookPage() {
           {photos.length < 3 && (
             <button
               type="button"
-              onClick={() => setPhotos((p) => [...p, placeholderImages[p.length]])}
+              onClick={addPlaceholder}
               className="mt-2 text-xs font-medium text-emerald-600 hover:underline"
             >
               Use sample photo instead
@@ -329,7 +353,7 @@ export default function ListBookPage() {
           disabled={submitting}
           className="w-full rounded-xl bg-emerald-600 px-5 py-3.5 font-semibold text-white hover:bg-emerald-700 transition-colors disabled:opacity-60"
         >
-          {submitting ? 'Publishing…' : 'Publish listing'}
+          {uploading ? 'Uploading photos…' : submitting ? 'Publishing…' : 'Publish listing'}
         </button>
       </form>
     </div>

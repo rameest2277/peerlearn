@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom';
 import { MapPin, Eye } from 'lucide-react';
 import type { Book } from '@/data/types';
 import { getSellerById } from '@/data/sellers';
+import { DEFAULT_BOOK_IMAGE } from '@/lib/storage';
 import StarRating from './StarRating';
 
 const conditionLabels: Record<number, string> = {
@@ -18,7 +19,7 @@ export default function BookCard({ book }: { book: Book }) {
     <div className="group flex flex-col overflow-hidden rounded-2xl bg-white border border-gray-200 shadow-sm hover:shadow-lg hover:-translate-y-0.5 transition-all duration-200">
       <Link to={`/book/${book.id}`} className="relative aspect-[4/3] overflow-hidden bg-gray-100">
         <img
-          src={book.images[0]}
+          src={book.images[0] || DEFAULT_BOOK_IMAGE}
           alt={book.title}
           loading="lazy"
           className="h-full w-full object-cover group-hover:scale-105 transition-transform duration-300"

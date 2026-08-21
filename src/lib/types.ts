@@ -1,4 +1,5 @@
 import type { Book, Seller, Review } from '@/data/types';
+import { DEFAULT_BOOK_IMAGE } from '@/lib/storage';
 
 export interface ProfileRow {
   id: string;
@@ -85,7 +86,11 @@ export interface BookRequestRow {
   subject: string | null;
   course_code: string | null;
   isbn: string | null;
+  preferred_condition: string | null;
+  max_price: number | null;
+  whatsapp_number: string | null;
   status: string;
+  notified_at: string | null;
   created_at: string;
 }
 
@@ -141,7 +146,7 @@ export function bookRowToBook(b: BookWithSeller): Book {
     price: Number(b.price) || 0,
     condition: b.condition,
     sellerId: b.current_owner_id,
-    images: b.images ?? [],
+    images: b.images?.length ? b.images : [DEFAULT_BOOK_IMAGE],
     description: b.description ?? '',
     distanceKm: Number(b.distance_km) || 0,
     listedDate: b.created_at,

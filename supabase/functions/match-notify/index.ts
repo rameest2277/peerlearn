@@ -17,7 +17,9 @@ interface BookRow {
   condition: number;
   price: number;
   is_free: boolean;
+  images: string[];
   current_owner_id: string;
+  original_owner_id: string;
 }
 
 interface BookRequestRow {
@@ -28,18 +30,16 @@ interface BookRequestRow {
   subject: string | null;
   course_code: string | null;
   isbn: string | null;
-}
-
-interface ContactInfoRow {
-  user_id: string;
+  preferred_condition: string | null;
+  max_price: number | null;
   whatsapp_number: string | null;
-  whatsapp_consent: boolean;
+  status: string;
 }
 
-interface MatchResult {
-  request: BookRequestRow;
-  score: number;
-  reason: string;
+interface ProfileRow {
+  id: string;
+  name: string;
+  college: string | null;
 }
 
 // ---------- AI Matching Algorithm ----------
@@ -113,69 +113,51 @@ function computeMatchScore(book: BookRow, request: BookRequestRow): { score: num
   return { score: Math.min(score, 100), reason: reasons.join(", ") || "partial match" };
 }
 
-function buildWhatsAppMessage(book: BookRow, appUrl: string): string {
-  const conditionLabels: Record<number, string> = {
-    5: "Like New",
-    4: "Very Good",
-    3: "Good",
-    2: "Fair",
-    1: "Poor",
-  };
-  const priceText = book.is_free ? "Free / Donation" : `₹${Number(book.price).toLocaleString("en-IN")}`;
-  const condition = conditionLabels[book.condition] ?? "Good";
+// ---------- Wanted Books matching (course code + max price) ----------
 
-  return [
-    "📚 Book Available on PeerLearn!",
-    "",
-    `${book.title} is now available.`,
-    `💰 Price: ${priceText}`,
-    `📖 Condition: ${condition}`,
-    "",
-    "If you want to purchase this book, visit PeerLearn:",
-    `${appUrl}/book/${book.id}`,
-    "",
-    "Open the app to view the complete details and contact the seller.",
-  ].join("\n");
+function isWantedMatch(book: BookRow, request: BookRequestRow): boolean {
+  // Course code must match (required)
+  if (!request.course_code || !book.course_code) return false;
+  if (normalize(book.course_code) !== normalize(request.course_code)) return false;
+
+  // If max_price is set, book price must be <= max_price
+  if (request.max_price != null && !book.is_free) {
+    if (Number(book.price) > Number(request.max_price)) return false;
+  }
+
+  return true;
 }
 
-async function sendWhatsAppMessage(
-  phoneNumber: string,
-  message: string
-): Promise<{ success: boolean; error?: string }> {
-  // WhatsApp Business API integration via Meta Cloud API.
-  // Requires WHATSAPP_TOKEN and WHATSAPP_PHONE_NUMBER_ID secrets.
-  const token = Deno.env.get("WHATSAPP_TOKEN");
-  const phoneNumberId = Deno.env.get("WHATSAPP_PHONE_NUMBER_ID");
+// ---------- n8n webhook for WhatsApp ----------
 
-  if (!token || !phoneNumberId) {
-    // WhatsApp API not configured — log the message and mark as 'skipped'.
-    // This allows the matching pipeline to work without the WhatsApp API;
-    // notifications are still stored in the DB for the user to see in-app.
-    console.log("[WhatsApp] API not configured. Message would be sent to:", phoneNumber);
-    console.log("[WhatsApp] Message body:", message);
-    return { success: false, error: "WhatsApp API not configured" };
+async function sendN8nWebhook(payload: {
+  whatsapp_number: string;
+  buyer_name: string;
+  book_title: string;
+  course_code: string;
+  price: number;
+  is_free: boolean;
+  condition: number;
+  book_image: string | null;
+  seller_name: string;
+  book_id: string;
+}): Promise<{ success: boolean; error?: string }> {
+  const webhookUrl = Deno.env.get("N8N_WEBHOOK_URL");
+  if (!webhookUrl) {
+    console.log("[n8n] N8N_WEBHOOK_URL not configured. Skipping WhatsApp webhook.");
+    return { success: false, error: "N8N_WEBHOOK_URL not configured" };
   }
 
   try {
-    const url = `https://graph.facebook.com/v18.0/${phoneNumberId}/messages`;
-    const response = await fetch(url, {
+    const response = await fetch(webhookUrl, {
       method: "POST",
-      headers: {
-        Authorization: `Bearer ${token}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        messaging_product: "whatsapp",
-        recipient_type: "individual",
-        to: phoneNumber,
-        type: "text",
-        text: { body: message },
-      }),
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
     });
 
     if (!response.ok) {
       const errBody = await response.text();
-      return { success: false, error: `WhatsApp API error: ${response.status} ${errBody}` };
+      return { success: false, error: `n8n webhook error: ${response.status} ${errBody}` };
     }
 
     return { success: true };
@@ -224,12 +206,14 @@ Deno.serve(async (req: Request) => {
       );
     }
 
+    const bookRow = book as BookRow;
+
     // 2. Fetch all active book requests (excluding the book owner's own requests)
     const { data: requests, error: reqErr } = await supabase
       .from("book_requests")
       .select("*")
       .eq("status", "active")
-      .neq("user_id", book.current_owner_id);
+      .neq("user_id", bookRow.current_owner_id);
 
     if (reqErr) {
       return new Response(
@@ -245,33 +229,101 @@ Deno.serve(async (req: Request) => {
       );
     }
 
-    // 3. Run AI matching algorithm
-    const matchResults: MatchResult[] = [];
+    // 3. Run Wanted Books matching (course code + max price)
+    const wantedMatches: BookRequestRow[] = [];
     for (const request of requests as BookRequestRow[]) {
-      const { score, reason } = computeMatchScore(book as BookRow, request);
-      // Threshold: score >= 30 is a "strong match"
-      if (score >= 30) {
-        matchResults.push({ request, score, reason });
+      if (isWantedMatch(bookRow, request)) {
+        wantedMatches.push(request);
       }
     }
 
-    if (matchResults.length === 0) {
+    // 4. Run AI matching for in-app notifications (score >= 30)
+    const aiMatchResults: { request: BookRequestRow; score: number; reason: string }[] = [];
+    for (const request of requests as BookRequestRow[]) {
+      const { score, reason } = computeMatchScore(bookRow, request);
+      if (score >= 30) {
+        aiMatchResults.push({ request, score, reason });
+      }
+    }
+
+    if (wantedMatches.length === 0 && aiMatchResults.length === 0) {
       return new Response(
-        JSON.stringify({ matches: 0, message: "No strong matches found" }),
+        JSON.stringify({ matches: 0, message: "No matches found" }),
         { headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
     }
 
-    // Sort by score descending
-    matchResults.sort((a, b) => b.score - a.score);
+    // Fetch seller profile for webhook payload
+    const { data: sellerProfile } = await supabase
+      .from("profiles")
+      .select("id, name, college")
+      .eq("id", bookRow.current_owner_id)
+      .maybeSingle() as { data: ProfileRow | null };
 
-    // 4. For each match, check consent, deduplicate, send WhatsApp, store notification
-    const appUrl = Deno.env.get("APP_URL") ?? supabaseUrl;
-    let sentCount = 0;
-    const notificationsInserted: number[] = [];
+    let webhookSentCount = 0;
+    let notificationsInserted = 0;
 
-    for (const match of matchResults) {
-      // Check for existing notification (deduplication via UNIQUE constraint)
+    // 5. Process Wanted Books matches — update status, send n8n webhook, create in-app notification
+    for (const match of wantedMatches) {
+      // Fetch buyer profile for name
+      const { data: buyerProfile } = await supabase
+        .from("profiles")
+        .select("id, name, college")
+        .eq("id", match.user_id)
+        .maybeSingle() as { data: ProfileRow | null };
+
+      // Update request status to 'notified' and set notified_at
+      await supabase
+        .from("book_requests")
+        .update({ status: "notified", notified_at: new Date().toISOString() })
+        .eq("id", match.id);
+
+      // Send n8n webhook for WhatsApp
+      let whatsappStatus = "skipped";
+      if (match.whatsapp_number) {
+        const webhookResult = await sendN8nWebhook({
+          whatsapp_number: match.whatsapp_number,
+          buyer_name: buyerProfile?.name ?? "Student",
+          book_title: bookRow.title,
+          course_code: bookRow.course_code,
+          price: Number(bookRow.price),
+          is_free: bookRow.is_free,
+          condition: bookRow.condition,
+          book_image: bookRow.images?.[0] ?? null,
+          seller_name: sellerProfile?.name ?? "A seller",
+          book_id: bookRow.id,
+        });
+        if (webhookResult.success) {
+          whatsappStatus = "sent";
+          webhookSentCount++;
+        } else {
+          whatsappStatus = "failed";
+        }
+      }
+
+      // Create in-app notification (deduplication via UNIQUE constraint)
+      const { error: insertErr } = await supabase
+        .from("match_notifications")
+        .upsert({
+          book_id: book_id,
+          user_id: match.user_id,
+          book_request_id: match.id,
+          match_score: 100,
+          match_reason: "course code match",
+          message_body: `Good news! A book you requested is now available: ${bookRow.title} (${bookRow.course_code})`,
+          whatsapp_status: whatsappStatus,
+        }, { onConflict: "book_id,user_id" });
+
+      if (!insertErr) notificationsInserted++;
+    }
+
+    // 6. Process AI matches — create in-app notifications for score-based matches
+    // (only for requests that weren't already matched as wanted books)
+    const wantedUserIds = new Set(wantedMatches.map((m) => m.user_id));
+    for (const match of aiMatchResults) {
+      if (wantedUserIds.has(match.request.user_id)) continue; // already notified
+
+      // Check for existing notification (deduplication)
       const { data: existing } = await supabase
         .from("match_notifications")
         .select("id")
@@ -279,43 +331,9 @@ Deno.serve(async (req: Request) => {
         .eq("user_id", match.request.user_id)
         .maybeSingle();
 
-      if (existing) {
-        continue; // Already notified for this book/user pair
-      }
+      if (existing) continue;
 
-      // Fetch user's contact info (WhatsApp number + consent)
-      const { data: contactInfo } = await supabase
-        .from("user_contact_info")
-        .select("*")
-        .eq("user_id", match.request.user_id)
-        .maybeSingle() as { data: ContactInfoRow | null };
-
-      const hasConsent = contactInfo?.whatsapp_consent === true;
-      const hasNumber = !!(contactInfo?.whatsapp_number);
-
-      // Build the WhatsApp message
-      const messageBody = buildWhatsAppMessage(book as BookRow, appUrl);
-
-      let whatsappStatus = "skipped";
-      let sendError: string | null = null;
-
-      // Only send if user gave consent AND has a WhatsApp number
-      if (hasConsent && hasNumber) {
-        const result = await sendWhatsAppMessage(contactInfo!.whatsapp_number!, messageBody);
-        if (result.success) {
-          whatsappStatus = "sent";
-          sentCount++;
-        } else {
-          whatsappStatus = "failed";
-          sendError = result.error ?? null;
-        }
-      } else {
-        whatsappStatus = "skipped";
-        sendError = !hasConsent ? "No consent" : "No WhatsApp number";
-      }
-
-      // Store notification in history (deduplication is enforced by UNIQUE constraint)
-      const { data: notif, error: insertErr } = await supabase
+      const { error: insertErr } = await supabase
         .from("match_notifications")
         .insert({
           book_id: book_id,
@@ -323,24 +341,18 @@ Deno.serve(async (req: Request) => {
           book_request_id: match.request.id,
           match_score: match.score,
           match_reason: match.reason,
-          message_body: messageBody,
-          whatsapp_status: whatsappStatus,
-        })
-        .select("id")
-        .maybeSingle();
+          message_body: `A book matching your request is now available: ${bookRow.title}`,
+          whatsapp_status: "skipped",
+        });
 
-      if (insertErr) {
-        console.error("[match-notify] Failed to insert notification:", insertErr.message);
-      } else if (notif) {
-        notificationsInserted.push(notif.id);
-      }
+      if (!insertErr) notificationsInserted++;
     }
 
     return new Response(
       JSON.stringify({
-        matches: matchResults.length,
-        sent: sentCount,
-        notifications: notificationsInserted.length,
+        matches: wantedMatches.length,
+        webhook_sent: webhookSentCount,
+        notifications: notificationsInserted,
       }),
       { headers: { ...corsHeaders, "Content-Type": "application/json" } }
     );
