@@ -1,0 +1,151 @@
+import type { Book, Seller, Review } from '@/data/types';
+
+export interface ProfileRow {
+  id: string;
+  name: string;
+  college: string | null;
+  course_branch: string | null;
+  year_semester: string | null;
+  bio: string | null;
+  avatar: string | null;
+  rating: number;
+  books_sold: number;
+  response_time: string;
+  created_at: string;
+}
+
+export interface BookRow {
+  id: string;
+  title: string;
+  author: string;
+  subject: string | null;
+  course_code: string;
+  edition: string | null;
+  isbn: string | null;
+  condition: number;
+  price: number;
+  is_free: boolean;
+  images: string[];
+  description: string | null;
+  distance_km: number;
+  status: string;
+  original_owner_id: string;
+  current_owner_id: string;
+  created_at: string;
+}
+
+export interface TransactionRow {
+  id: string;
+  book_id: string;
+  previous_owner_id: string;
+  new_owner_id: string;
+  transaction_type: string;
+  price: number | null;
+  status: string;
+  created_at: string;
+  completed_at: string | null;
+}
+
+export interface ReviewRow {
+  id: string;
+  seller_id: string;
+  buyer_id: string;
+  book_id: string | null;
+  rating: number;
+  comment: string | null;
+  created_at: string;
+}
+
+export interface BookWithSeller extends BookRow {
+  seller: ProfileRow | null;
+}
+
+export interface TransactionWithDetails extends TransactionRow {
+  book: BookRow | null;
+  previous_owner: ProfileRow | null;
+  new_owner: ProfileRow | null;
+}
+
+export interface ReviewWithBuyer extends ReviewRow {
+  buyer: ProfileRow | null;
+}
+
+export interface UserContactInfoRow {
+  user_id: string;
+  whatsapp_number: string | null;
+  whatsapp_consent: boolean;
+  updated_at: string;
+}
+
+export interface BookRequestRow {
+  id: string;
+  user_id: string;
+  title: string;
+  author: string | null;
+  subject: string | null;
+  course_code: string | null;
+  isbn: string | null;
+  status: string;
+  created_at: string;
+}
+
+export interface MatchNotificationRow {
+  id: string;
+  book_id: string;
+  user_id: string;
+  book_request_id: string | null;
+  match_score: number;
+  match_reason: string | null;
+  message_body: string | null;
+  whatsapp_status: string;
+  created_at: string;
+}
+
+export interface NotificationWithBook extends MatchNotificationRow {
+  book: BookRow | null;
+}
+
+// Convert a profile row to the frontend Seller shape used by existing components.
+export function profileToSeller(p: ProfileRow, reviews: ReviewWithBuyer[] = []): Seller {
+  return {
+    id: p.id,
+    name: p.name,
+    college: p.college ?? '',
+    avatar: p.avatar ?? `https://i.pravatar.cc/150?u=${p.id}`,
+    rating: Number(p.rating) || 0,
+    booksSold: p.books_sold ?? 0,
+    responseTime: p.response_time ?? '',
+    joinedYear: new Date(p.created_at).getFullYear(),
+    bio: p.bio ?? '',
+    reviews: reviews.map(reviewRowToReview),
+  };
+}
+
+export function reviewRowToReview(r: ReviewWithBuyer): Review {
+  return {
+    id: r.id,
+    buyerName: r.buyer?.name ?? 'Anonymous',
+    buyerAvatar: r.buyer?.avatar ?? `https://i.pravatar.cc/100?u=${r.buyer_id}`,
+    rating: r.rating,
+    comment: r.comment ?? '',
+    date: r.created_at,
+  };
+}
+
+export function bookRowToBook(b: BookWithSeller): Book {
+  return {
+    id: b.id,
+    title: b.title,
+    author: b.author,
+    courseCode: b.course_code,
+    price: Number(b.price) || 0,
+    condition: b.condition,
+    sellerId: b.current_owner_id,
+    images: b.images ?? [],
+    description: b.description ?? '',
+    distanceKm: Number(b.distance_km) || 0,
+    listedDate: b.created_at,
+    edition: b.edition ?? undefined,
+    category: b.subject ?? 'General',
+  };
+}

@@ -1,0 +1,456 @@
+import { supabase } from './supabase';
+import type {
+  ProfileRow,
+  BookRow,
+  BookWithSeller,
+  TransactionWithDetails,
+  ReviewWithBuyer,
+  BookRequestRow,
+  MatchNotificationRow,
+  NotificationWithBook,
+  UserContactInfoRow,
+} from './types';
+
+// ---------- Books ----------
+
+export async function fetchBooks(): Promise<BookWithSeller[]> {
+  const { data: books, error } = await supabase
+    .from('books')
+    .select('*')
+    .order('created_at', { ascending: false });
+  if (error) throw error;
+  if (!books || books.length === 0) return [];
+
+  const ownerIds = Array.from(
+    new Set(books.flatMap((b) => [b.current_owner_id, b.original_owner_id]))
+  );
+  const { data: sellers } = await supabase
+    .from('profiles')
+    .select('*')
+    .in('id', ownerIds);
+
+  const sellerMap = new Map<string, ProfileRow>();
+  (sellers ?? []).forEach((s) => sellerMap.set(s.id, s));
+
+  return books.map((b) => ({
+    ...b,
+    seller: sellerMap.get(b.current_owner_id) ?? null,
+  }));
+}
+
+export async function fetchBookById(id: string): Promise<BookWithSeller | null> {
+  const { data, error } = await supabase.from('books').select('*').eq('id', id).maybeSingle();
+  if (error) throw error;
+  if (!data) return null;
+
+  const { data: seller } = await supabase
+    .from('profiles')
+    .select('*')
+    .eq('id', data.current_owner_id)
+    .maybeSingle();
+
+  return { ...data, seller: (seller as ProfileRow) ?? null };
+}
+
+export async function fetchBooksBySeller(sellerId: string): Promise<BookRow[]> {
+  const { data, error } = await supabase
+    .from('books')
+    .select('*')
+    .eq('current_owner_id', sellerId)
+    .order('created_at', { ascending: false });
+  if (error) throw error;
+  return data ?? [];
+}
+
+export async function fetchBooksByOriginalOwner(ownerId: string): Promise<BookRow[]> {
+  const { data, error } = await supabase
+    .from('books')
+    .select('*')
+    .eq('original_owner_id', ownerId)
+    .order('created_at', { ascending: false });
+  if (error) throw error;
+  return data ?? [];
+}
+
+export async function insertBook(input: {
+  title: string;
+  author: string;
+  subject: string;
+  course_code: string;
+  edition?: string;
+  isbn?: string;
+  condition: number;
+  price: number;
+  is_free: boolean;
+  images: string[];
+  description?: string;
+  distance_km?: number;
+}): Promise<BookRow | null> {
+  const { data: userData } = await supabase.auth.getUser();
+  if (!userData.user) throw new Error('You must be signed in to list a book.');
+
+  const { data, error } = await supabase
+    .from('books')
+    .insert({
+      ...input,
+      original_owner_id: userData.user.id,
+      current_owner_id: userData.user.id,
+    })
+    .select('*')
+    .single();
+  if (error) throw error;
+  return data;
+}
+
+// ---------- Profiles ----------
+
+export async function fetchProfile(id: string): Promise<ProfileRow | null> {
+  const { data, error } = await supabase.from('profiles').select('*').eq('id', id).maybeSingle();
+  if (error) throw error;
+  return data;
+}
+
+export async function fetchProfiles(ids: string[]): Promise<ProfileRow[]> {
+  if (ids.length === 0) return [];
+  const { data, error } = await supabase.from('profiles').select('*').in('id', ids);
+  if (error) throw error;
+  return data ?? [];
+}
+
+export async function updateProfile(
+  id: string,
+  patch: Partial<Pick<ProfileRow, 'name' | 'college' | 'course_branch' | 'year_semester' | 'bio' | 'avatar'>>
+): Promise<void> {
+  const { error } = await supabase.from('profiles').update(patch).eq('id', id);
+  if (error) throw error;
+}
+
+// ---------- Reviews ----------
+
+export async function fetchReviewsBySeller(sellerId: string): Promise<ReviewWithBuyer[]> {
+  const { data: reviews, error } = await supabase
+    .from('reviews')
+    .select('*')
+    .eq('seller_id', sellerId)
+    .order('created_at', { ascending: false });
+  if (error) throw error;
+  if (!reviews || reviews.length === 0) return [];
+
+  const buyerIds = Array.from(new Set(reviews.map((r) => r.buyer_id)));
+  const { data: buyers } = await supabase.from('profiles').select('*').in('id', buyerIds);
+  const buyerMap = new Map<string, ProfileRow>();
+  (buyers ?? []).forEach((b) => buyerMap.set(b.id, b));
+
+  return reviews.map((r) => ({ ...r, buyer: buyerMap.get(r.buyer_id) ?? null }));
+}
+
+export async function insertReview(input: {
+  seller_id: string;
+  book_id?: string | null;
+  rating: number;
+  comment?: string;
+}): Promise<void> {
+  const { data: userData } = await supabase.auth.getUser();
+  if (!userData.user) throw new Error('You must be signed in to leave a review.');
+  const { error } = await supabase.from('reviews').insert({
+    seller_id: input.seller_id,
+    buyer_id: userData.user.id,
+    book_id: input.book_id ?? null,
+    rating: input.rating,
+    comment: input.comment ?? null,
+  });
+  if (error) throw error;
+}
+
+// ---------- Transactions (book journey) ----------
+
+export async function fetchTransactionsByBook(bookId: string): Promise<TransactionWithDetails[]> {
+  const { data: txns, error } = await supabase
+    .from('transactions')
+    .select('*')
+    .eq('book_id', bookId)
+    .order('created_at', { ascending: true });
+  if (error) throw error;
+  if (!txns || txns.length === 0) return [];
+
+  const ownerIds = Array.from(
+    new Set(txns.flatMap((t) => [t.previous_owner_id, t.new_owner_id]))
+  );
+  const { data: owners } = await supabase.from('profiles').select('*').in('id', ownerIds);
+  const ownerMap = new Map<string, ProfileRow>();
+  (owners ?? []).forEach((o) => ownerMap.set(o.id, o));
+
+  const { data: book } = await supabase
+    .from('books')
+    .select('*')
+    .eq('id', bookId)
+    .maybeSingle();
+
+  return txns.map((t) => ({
+    ...t,
+    book: (book as BookRow) ?? null,
+    previous_owner: ownerMap.get(t.previous_owner_id) ?? null,
+    new_owner: ownerMap.get(t.new_owner_id) ?? null,
+  }));
+}
+
+export async function fetchTransactionsForUser(userId: string): Promise<TransactionWithDetails[]> {
+  const { data: txns, error } = await supabase
+    .from('transactions')
+    .select('*')
+    .or(`previous_owner_id.eq.${userId},new_owner_id.eq.${userId}`)
+    .order('created_at', { ascending: false });
+  if (error) throw error;
+  if (!txns || txns.length === 0) return [];
+
+  const ownerIds = Array.from(
+    new Set(txns.flatMap((t) => [t.previous_owner_id, t.new_owner_id]))
+  );
+  const { data: owners } = await supabase.from('profiles').select('*').in('id', ownerIds);
+  const ownerMap = new Map<string, ProfileRow>();
+  (owners ?? []).forEach((o) => ownerMap.set(o.id, o));
+
+  const bookIds = Array.from(new Set(txns.map((t) => t.book_id)));
+  const { data: books } = await supabase.from('books').select('*').in('id', bookIds);
+  const bookMap = new Map<string, BookRow>();
+  (books ?? []).forEach((b) => bookMap.set(b.id, b));
+
+  return txns.map((t) => ({
+    ...t,
+    book: bookMap.get(t.book_id) ?? null,
+    previous_owner: ownerMap.get(t.previous_owner_id) ?? null,
+    new_owner: ownerMap.get(t.new_owner_id) ?? null,
+  }));
+}
+
+export async function requestBook(input: {
+  book_id: string;
+  previous_owner_id: string;
+  transaction_type: string;
+  price?: number | null;
+}): Promise<void> {
+  const { data: userData } = await supabase.auth.getUser();
+  if (!userData.user) throw new Error('You must be signed in to request a book.');
+  const { error } = await supabase.from('transactions').insert({
+    book_id: input.book_id,
+    previous_owner_id: input.previous_owner_id,
+    new_owner_id: userData.user.id,
+    transaction_type: input.transaction_type,
+    price: input.price ?? null,
+    status: 'pending',
+  });
+  if (error) throw error;
+}
+
+export async function updateTransactionStatus(
+  txnId: string,
+  status: 'completed' | 'cancelled'
+): Promise<void> {
+  const { error } = await supabase.from('transactions').update({ status }).eq('id', txnId);
+  if (error) throw error;
+}
+
+// ---------- Impact (computed from real data) ----------
+
+export async function fetchImpactStats(): Promise<{
+  booksListed: number;
+  co2Saved: number;
+  moneySaved: number;
+  circulationRate: string;
+  completedTransfers: number;
+}> {
+  const { count: booksListed, error: e1 } = await supabase
+    .from('books')
+    .select('*', { count: 'exact', head: true });
+  if (e1) throw e1;
+
+  const { count: completedTransfers, error: e2 } = await supabase
+    .from('transactions')
+    .select('*', { count: 'exact', head: true })
+    .eq('status', 'completed');
+  if (e2) throw e2;
+
+  // money saved = sum of prices of completed transactions (approx savings vs new)
+  const { data: txns } = await supabase
+    .from('transactions')
+    .select('price')
+    .eq('status', 'completed');
+  const moneySaved = (txns ?? []).reduce((sum, t) => sum + Number(t.price ?? 0), 0);
+
+  // ~2 kg CO2 per reused/transferred book
+  const co2Saved = (completedTransfers ?? 0) * 2;
+
+  // circulation rate: total completed transfers / distinct books transferred
+  const { data: distinctBooks } = await supabase
+    .from('transactions')
+    .select('book_id')
+    .eq('status', 'completed');
+  const distinctBookIds = new Set((distinctBooks ?? []).map((t) => t.book_id));
+  const rate = distinctBookIds.size > 0
+    ? ((completedTransfers ?? 0) / distinctBookIds.size).toFixed(1)
+    : '0';
+  const circulationRate = distinctBookIds.size > 1 ? `${rate}x` : `${rate}x`;
+
+  return {
+    booksListed: booksListed ?? 0,
+    co2Saved,
+    moneySaved,
+    circulationRate,
+    completedTransfers: completedTransfers ?? 0,
+  };
+}
+
+export async function fetchWeeklyActivity(): Promise<
+  { week: string; booksListed: number; co2Saved: number; moneySaved: number }[]
+> {
+  // Group books created in last 8 weeks by week
+  const { data: books, error } = await supabase
+    .from('books')
+    .select('created_at')
+    .order('created_at', { ascending: true });
+  if (error) throw error;
+
+  const { data: txns } = await supabase
+    .from('transactions')
+    .select('price, completed_at')
+    .eq('status', 'completed')
+    .order('completed_at', { ascending: true });
+
+  const now = new Date();
+  const weeks: { label: string; start: Date; end: Date }[] = [];
+  for (let i = 7; i >= 0; i--) {
+    const end = new Date(now);
+    end.setDate(now.getDate() - i * 7);
+    const start = new Date(end);
+    start.setDate(end.getDate() - 7);
+    weeks.push({ label: `W${8 - i}`, start, end });
+  }
+
+  return weeks.map((w) => {
+    const booksListed = (books ?? []).filter((b) => {
+      const d = new Date(b.created_at);
+      return d >= w.start && d < w.end;
+    }).length;
+    const weekTxns = (txns ?? []).filter((t) => {
+      if (!t.completed_at) return false;
+      const d = new Date(t.completed_at);
+      return d >= w.start && d < w.end;
+    });
+    const moneySaved = weekTxns.reduce((s, t) => s + Number(t.price ?? 0), 0);
+    const co2Saved = weekTxns.length * 2;
+    return { week: w.label, booksListed, co2Saved, moneySaved };
+  });
+}
+
+// ---------- Book Requests (AI matching input) ----------
+
+export async function fetchBookRequests(userId: string): Promise<BookRequestRow[]> {
+  const { data, error } = await supabase
+    .from('book_requests')
+    .select('*')
+    .eq('user_id', userId)
+    .order('created_at', { ascending: false });
+  if (error) throw error;
+  return data ?? [];
+}
+
+export async function insertBookRequest(input: {
+  title: string;
+  author?: string;
+  subject?: string;
+  course_code?: string;
+  isbn?: string;
+}): Promise<BookRequestRow | null> {
+  const { data, error } = await supabase
+    .from('book_requests')
+    .insert({
+      title: input.title.trim(),
+      author: input.author?.trim() || null,
+      subject: input.subject?.trim() || null,
+      course_code: input.course_code?.trim() || null,
+      isbn: input.isbn?.trim() || null,
+    })
+    .select('*')
+    .single();
+  if (error) throw error;
+  return data;
+}
+
+export async function updateBookRequestStatus(
+  requestId: string,
+  status: 'active' | 'fulfilled' | 'cancelled'
+): Promise<void> {
+  const { error } = await supabase.from('book_requests').update({ status }).eq('id', requestId);
+  if (error) throw error;
+}
+
+export async function deleteBookRequest(requestId: string): Promise<void> {
+  const { error } = await supabase.from('book_requests').delete().eq('id', requestId);
+  if (error) throw error;
+}
+
+// ---------- Match Notifications ----------
+
+export async function fetchNotifications(userId: string): Promise<NotificationWithBook[]> {
+  const { data: notifs, error } = await supabase
+    .from('match_notifications')
+    .select('*')
+    .eq('user_id', userId)
+    .order('created_at', { ascending: false });
+  if (error) throw error;
+  if (!notifs || notifs.length === 0) return [];
+
+  const bookIds = Array.from(new Set(notifs.map((n) => n.book_id)));
+  const { data: books } = await supabase.from('books').select('*').in('id', bookIds);
+  const bookMap = new Map<string, BookRow>();
+  (books ?? []).forEach((b) => bookMap.set(b.id, b));
+
+  return notifs.map((n) => ({ ...n, book: bookMap.get(n.book_id) ?? null }));
+}
+
+// ---------- User Contact Info (WhatsApp) ----------
+
+export async function fetchContactInfo(userId: string): Promise<UserContactInfoRow | null> {
+  const { data, error } = await supabase
+    .from('user_contact_info')
+    .select('*')
+    .eq('user_id', userId)
+    .maybeSingle();
+  if (error) throw error;
+  return data;
+}
+
+export async function updateContactInfo(
+  userId: string,
+  patch: { whatsapp_number?: string | null; whatsapp_consent?: boolean }
+): Promise<void> {
+  const { error } = await supabase
+    .from('user_contact_info')
+    .upsert({ user_id: userId, ...patch, updated_at: new Date().toISOString() })
+    .eq('user_id', userId);
+  if (error) throw error;
+}
+
+// ---------- AI Match Trigger ----------
+
+export async function triggerMatchNotify(bookId: string): Promise<{ matches: number; error: string | null }> {
+  const apiUrl = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/match-notify`;
+  try {
+    const response = await fetch(apiUrl, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${import.meta.env.VITE_SUPABASE_ANON_KEY}`,
+      },
+      body: JSON.stringify({ book_id: bookId }),
+    });
+    if (!response.ok) {
+      const body = await response.json().catch(() => ({}));
+      return { matches: 0, error: body.error ?? `Request failed (${response.status})` };
+    }
+    const data = await response.json();
+    return { matches: data.matches ?? 0, error: null };
+  } catch (err) {
+    return { matches: 0, error: err instanceof Error ? err.message : 'Network error' };
+  }
+}

@@ -1,0 +1,266 @@
+import { useEffect, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { BookOpen, ArrowDownLeft, ArrowUpRight, Leaf, TrendingUp, Recycle, Clock, CheckCircle2, XCircle, Plus, Bell, Sparkles } from 'lucide-react';
+import { useAuth } from '@/lib/auth';
+import { fetchBooksByOriginalOwner, fetchBooksBySeller, fetchTransactionsForUser, fetchNotifications, fetchBookRequests } from '@/lib/db';
+import type { BookRow, TransactionWithDetails, NotificationWithBook, BookRequestRow } from '@/lib/types';
+import StarRating from '@/components/StarRating';
+import Spinner from '@/components/Spinner';
+
+const conditionLabels: Record<number, string> = {
+  5: 'Like New', 4: 'Very Good', 3: 'Good', 2: 'Fair', 1: 'Poor',
+};
+
+export default function DashboardPage() {
+  const { user, profile, loading } = useAuth();
+  const navigate = useNavigate();
+  const [listedBooks, setListedBooks] = useState<BookRow[]>([]);
+  const [activeBooks, setActiveBooks] = useState<BookRow[]>([]);
+  const [transactions, setTransactions] = useState<TransactionWithDetails[]>([]);
+  const [notifications, setNotifications] = useState<NotificationWithBook[]>([]);
+  const [bookRequests, setBookRequests] = useState<BookRequestRow[]>([]);
+  const [dataLoading, setDataLoading] = useState(true);
+
+  useEffect(() => {
+    if (!user) return;
+    let mounted = true;
+    (async () => {
+      try {
+        const [original, active, txns, notifs, reqs] = await Promise.all([
+          fetchBooksByOriginalOwner(user.id),
+          fetchBooksBySeller(user.id),
+          fetchTransactionsForUser(user.id),
+          fetchNotifications(user.id),
+          fetchBookRequests(user.id),
+        ]);
+        if (!mounted) return;
+        setListedBooks(original);
+        setActiveBooks(active);
+        setTransactions(txns);
+        setNotifications(notifs);
+        setBookRequests(reqs);
+      } catch {
+        if (mounted) {
+          setListedBooks([]); setActiveBooks([]); setTransactions([]); setNotifications([]); setBookRequests([]);
+        }
+      } finally {
+        if (mounted) setDataLoading(false);
+      }
+    })();
+    return () => { mounted = false; };
+  }, [user]);
+
+  if (loading) return <Spinner label="Loading your dashboard…" />;
+  if (!user) {
+    return (
+      <div className="max-w-2xl mx-auto px-4 py-20 text-center">
+        <h1 className="text-2xl font-bold text-gray-900">Please sign in</h1>
+        <p className="mt-2 text-gray-500">You need an account to view your dashboard.</p>
+        <div className="mt-6 flex justify-center gap-3">
+          <Link to="/login" className="rounded-xl bg-emerald-600 px-5 py-2.5 font-semibold text-white hover:bg-emerald-700">Sign in</Link>
+          <Link to="/signup" className="rounded-xl bg-gray-100 px-5 py-2.5 font-semibold text-gray-700 hover:bg-gray-200">Sign up</Link>
+        </div>
+      </div>
+    );
+  }
+
+  const soldTxns = transactions.filter((t) => t.previous_owner_id === user.id && t.status === 'completed');
+  const receivedTxns = transactions.filter((t) => t.new_owner_id === user.id && t.status === 'completed');
+  const pendingTxns = transactions.filter((t) => t.status === 'pending');
+
+  const co2Saved = soldTxns.length * 2;
+  const moneyEarned = soldTxns.reduce((s, t) => s + Number(t.price ?? 0), 0);
+  const moneySaved = receivedTxns.reduce((s, t) => s + Number(t.price ?? 0), 0);
+
+  return (
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
+        <div>
+          <h1 className="text-2xl font-bold text-gray-900">My Dashboard</h1>
+          <p className="text-gray-500">Welcome back, {profile?.name ?? 'Student'}.</p>
+        </div>
+        <button
+          onClick={() => navigate('/list')}
+          className="flex items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 font-semibold text-white hover:bg-emerald-700"
+        >
+          <Plus size={18} /> List a book
+        </button>
+      </div>
+
+      {/* Impact cards */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
+        {[
+          { icon: BookOpen, label: 'Books listed', value: listedBooks.length, color: 'bg-emerald-100 text-emerald-600' },
+          { icon: ArrowUpRight, label: 'Books sold/donated', value: soldTxns.length, color: 'bg-sky-100 text-sky-600' },
+          { icon: ArrowDownLeft, label: 'Books received', value: receivedTxns.length, color: 'bg-amber-100 text-amber-600' },
+          { icon: Leaf, label: 'CO₂ saved', value: `${co2Saved} kg`, color: 'bg-teal-100 text-teal-600' },
+        ].map((s) => (
+          <div key={s.label} className="rounded-2xl bg-white border border-gray-200 p-5 shadow-sm">
+            <div className={`inline-flex h-10 w-10 items-center justify-center rounded-xl ${s.color}`}>
+              <s.icon size={20} />
+            </div>
+            <p className="mt-3 text-2xl font-bold text-gray-900">{s.value}</p>
+            <p className="text-sm text-gray-500">{s.label}</p>
+          </div>
+        ))}
+      </div>
+
+      {/* AI Book Matching banner */}
+      {(notifications.length > 0 || bookRequests.length > 0) && (
+        <Link
+          to="/requests"
+          className="mb-6 flex items-center gap-4 rounded-2xl bg-gradient-to-r from-emerald-600 to-sky-600 p-5 text-white hover:opacity-95 transition-opacity"
+        >
+          <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-white/20">
+            <Sparkles size={24} />
+          </div>
+          <div className="flex-1">
+            <p className="font-bold">AI Book Matching Agent</p>
+            <p className="text-sm text-emerald-50">
+              {notifications.length > 0
+                ? `${notifications.length} match ${notifications.length === 1 ? 'notification' : 'notifications'} found`
+                : `${bookRequests.length} active book ${bookRequests.length === 1 ? 'request' : 'requests'}`}
+              {' — '}We'll notify you on WhatsApp when a matching book is listed.
+            </p>
+          </div>
+          <Bell size={20} className="shrink-0" />
+        </Link>
+      )}
+
+      {dataLoading ? (
+        <Spinner label="Loading your books…" />
+      ) : (
+        <div className="grid lg:grid-cols-2 gap-6">
+          {/* Active listings */}
+          <div className="rounded-2xl bg-white border border-gray-200 p-6 shadow-sm">
+            <h2 className="font-bold text-gray-900 mb-4">Your active listings</h2>
+            {activeBooks.length === 0 ? (
+              <p className="text-gray-500 text-sm">You have no active listings. List a book to get started.</p>
+            ) : (
+              <div className="space-y-3">
+                {activeBooks.map((b) => (
+                  <Link
+                    key={b.id}
+                    to={`/book/${b.id}`}
+                    className="flex items-center gap-3 rounded-xl border border-gray-100 p-3 hover:border-emerald-200 hover:bg-emerald-50/30 transition-colors"
+                  >
+                    <img src={b.images[0]} alt={b.title} className="h-14 w-14 rounded-lg object-cover" />
+                    <div className="flex-1 min-w-0">
+                      <p className="font-medium text-gray-900 truncate">{b.title}</p>
+                      <p className="text-xs text-gray-500">{b.course_code} · {conditionLabels[b.condition]}</p>
+                    </div>
+                    <div className="text-right">
+                      <p className="font-semibold text-gray-900">₹{Number(b.price).toLocaleString('en-IN')}</p>
+                      <span className={`text-xs ${b.status === 'available' ? 'text-emerald-600' : 'text-gray-400'}`}>
+                        {b.status === 'available' ? 'Available' : 'Transferred'}
+                      </span>
+                    </div>
+                  </Link>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Pending requests */}
+          <div className="rounded-2xl bg-white border border-gray-200 p-6 shadow-sm">
+            <h2 className="font-bold text-gray-900 mb-4">Pending requests</h2>
+            {pendingTxns.length === 0 ? (
+              <p className="text-gray-500 text-sm">No pending requests right now.</p>
+            ) : (
+              <div className="space-y-3">
+                {pendingTxns.map((t) => {
+                  const isSeller = t.previous_owner_id === user.id;
+                  return (
+                    <div key={t.id} className="rounded-xl border border-gray-100 p-3">
+                      <div className="flex items-center justify-between">
+                        <div className="min-w-0">
+                          <p className="font-medium text-gray-900 truncate">{t.book?.title ?? 'Book'}</p>
+                          <p className="text-xs text-gray-500">
+                            {isSeller
+                              ? `Request from ${t.new_owner?.name ?? 'a buyer'}`
+                              : `Your request to ${t.previous_owner?.name ?? 'seller'}`}
+                          </p>
+                        </div>
+                        <span className="rounded-full bg-amber-100 px-2.5 py-1 text-xs font-medium text-amber-700">
+                          {t.transaction_type}
+                        </span>
+                      </div>
+                      <p className="mt-1 flex items-center gap-1 text-xs text-gray-400">
+                        <Clock size={12} /> {new Date(t.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}
+                      </p>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* Transaction history */}
+          <div className="lg:col-span-2 rounded-2xl bg-white border border-gray-200 p-6 shadow-sm">
+            <h2 className="font-bold text-gray-900 mb-4">Book activity</h2>
+            {transactions.length === 0 ? (
+              <p className="text-gray-500 text-sm">No transactions yet. When you sell, donate, or receive a book, it shows up here.</p>
+            ) : (
+              <div className="space-y-3">
+                {transactions.map((t) => {
+                  const isSeller = t.previous_owner_id === user.id;
+                  const other = isSeller ? t.new_owner : t.previous_owner;
+                  return (
+                    <div key={t.id} className="flex items-center gap-3 rounded-xl border border-gray-100 p-3">
+                      <div className={`flex h-9 w-9 items-center justify-center rounded-full ${isSeller ? 'bg-sky-100 text-sky-600' : 'bg-amber-100 text-amber-600'}`}>
+                        {isSeller ? <ArrowUpRight size={18} /> : <ArrowDownLeft size={18} />}
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <p className="font-medium text-gray-900 truncate">{t.book?.title ?? 'Book'}</p>
+                        <p className="text-xs text-gray-500">
+                          {isSeller ? 'Sold/donated to' : 'Received from'} {other?.name ?? 'student'} · {t.transaction_type}
+                        </p>
+                      </div>
+                      <div className="text-right">
+                        {t.price != null && Number(t.price) > 0 && (
+                          <p className="font-semibold text-gray-900">₹{Number(t.price).toLocaleString('en-IN')}</p>
+                        )}
+                        {t.status === 'completed' ? (
+                          <span className="flex items-center gap-1 text-xs text-emerald-600"><CheckCircle2 size={13} /> Completed</span>
+                        ) : t.status === 'cancelled' ? (
+                          <span className="flex items-center gap-1 text-xs text-gray-400"><XCircle size={13} /> Cancelled</span>
+                        ) : (
+                          <span className="text-xs text-amber-600">Pending</span>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* Sustainability summary */}
+          <div className="lg:col-span-2 rounded-2xl bg-gradient-to-br from-emerald-600 to-sky-600 p-6 text-white">
+            <div className="flex items-center gap-2 mb-3">
+              <Recycle size={22} />
+              <h2 className="text-lg font-bold">Your sustainability impact</h2>
+            </div>
+            <div className="grid grid-cols-3 gap-4">
+              <div>
+                <p className="text-2xl font-bold">{co2Saved} kg</p>
+                <p className="text-sm text-emerald-50">CO₂ saved</p>
+              </div>
+              <div>
+                <p className="text-2xl font-bold">₹{moneyEarned.toLocaleString('en-IN')}</p>
+                <p className="text-sm text-emerald-50">Money earned</p>
+              </div>
+              <div>
+                <p className="text-2xl font-bold">₹{moneySaved.toLocaleString('en-IN')}</p>
+                <p className="text-sm text-emerald-50">Money saved</p>
+              </div>
+            </div>
+            <p className="mt-4 text-sm text-emerald-50 flex items-center gap-1.5">
+              <TrendingUp size={15} /> Every book you pass on keeps ~2 kg of CO₂ out of the atmosphere.
+            </p>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
