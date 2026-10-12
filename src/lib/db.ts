@@ -2,6 +2,7 @@ import { supabase } from './supabase';
 import type {
   ProfileRow,
   BookRow,
+  BookImageRow,
   BookWithSeller,
   TransactionWithDetails,
   ReviewWithBuyer,
@@ -18,7 +19,10 @@ export async function fetchBooks(): Promise<BookWithSeller[]> {
     .from('books')
     .select('*')
     .order('created_at', { ascending: false });
-  if (error) throw error;
+  if (error) {
+    console.error('[db] fetchBooks error:', error.message);
+    throw error;
+  }
   if (!books || books.length === 0) return [];
 
   const ownerIds = Array.from(
@@ -32,44 +36,115 @@ export async function fetchBooks(): Promise<BookWithSeller[]> {
   const sellerMap = new Map<string, ProfileRow>();
   (sellers ?? []).forEach((s) => sellerMap.set(s.id, s));
 
+  const bookIds = books.map((b) => b.id);
+  const { data: imageRows } = await supabase
+    .from('book_images')
+    .select('*')
+    .in('book_id', bookIds)
+    .order('position', { ascending: true });
+
+  const imagesByBook = new Map<string, BookImageRow[]>();
+  (imageRows ?? []).forEach((img) => {
+    const arr = imagesByBook.get(img.book_id) ?? [];
+    arr.push(img);
+    imagesByBook.set(img.book_id, arr);
+  });
+
   return books.map((b) => ({
     ...b,
     seller: sellerMap.get(b.current_owner_id) ?? null,
+    book_images: imagesByBook.get(b.id) ?? [],
   }));
 }
 
 export async function fetchBookById(id: string): Promise<BookWithSeller | null> {
   const { data, error } = await supabase.from('books').select('*').eq('id', id).maybeSingle();
-  if (error) throw error;
+  if (error) {
+    console.error('[db] fetchBookById error:', error.message);
+    throw error;
+  }
   if (!data) return null;
 
-  const { data: seller } = await supabase
-    .from('profiles')
-    .select('*')
-    .eq('id', data.current_owner_id)
-    .maybeSingle();
+  const [sellerResult, imagesResult] = await Promise.all([
+    supabase.from('profiles').select('*').eq('id', data.current_owner_id).maybeSingle(),
+    supabase.from('book_images').select('*').eq('book_id', id).order('position', { ascending: true }),
+  ]);
 
-  return { ...data, seller: (seller as ProfileRow) ?? null };
+  if (imagesResult.error) {
+    console.error('[db] fetchBookById images error:', imagesResult.error.message);
+  }
+
+  return {
+    ...data,
+    seller: (sellerResult.data as ProfileRow) ?? null,
+    book_images: (imagesResult.data as BookImageRow[]) ?? [],
+  };
 }
 
-export async function fetchBooksBySeller(sellerId: string): Promise<BookRow[]> {
-  const { data, error } = await supabase
+export async function fetchBooksBySeller(sellerId: string): Promise<BookWithSeller[]> {
+  const { data: books, error } = await supabase
     .from('books')
     .select('*')
     .eq('current_owner_id', sellerId)
     .order('created_at', { ascending: false });
-  if (error) throw error;
-  return data ?? [];
+  if (error) {
+    console.error('[db] fetchBooksBySeller error:', error.message);
+    throw error;
+  }
+  if (!books || books.length === 0) return [];
+
+  const bookIds = books.map((b) => b.id);
+  const { data: imageRows } = await supabase
+    .from('book_images')
+    .select('*')
+    .in('book_id', bookIds)
+    .order('position', { ascending: true });
+
+  const imagesByBook = new Map<string, BookImageRow[]>();
+  (imageRows ?? []).forEach((img) => {
+    const arr = imagesByBook.get(img.book_id) ?? [];
+    arr.push(img);
+    imagesByBook.set(img.book_id, arr);
+  });
+
+  return books.map((b) => ({
+    ...b,
+    seller: null,
+    book_images: imagesByBook.get(b.id) ?? [],
+  }));
 }
 
-export async function fetchBooksByOriginalOwner(ownerId: string): Promise<BookRow[]> {
-  const { data, error } = await supabase
+export async function fetchBooksByOriginalOwner(ownerId: string): Promise<BookWithSeller[]> {
+  const { data: books, error } = await supabase
     .from('books')
     .select('*')
     .eq('original_owner_id', ownerId)
     .order('created_at', { ascending: false });
-  if (error) throw error;
-  return data ?? [];
+  if (error) {
+    console.error('[db] fetchBooksByOriginalOwner error:', error.message);
+    throw error;
+  }
+  if (!books || books.length === 0) return [];
+
+  const bookIds = books.map((b) => b.id);
+  const { data: imageRows } = await supabase
+    .from('book_images')
+    .select('*')
+    .in('book_id', bookIds)
+    .order('position', { ascending: true });
+
+  const imagesByBook = new Map<string, BookImageRow[]>();
+  (imageRows ?? []).forEach((img) => {
+    const arr = imagesByBook.get(img.book_id) ?? [];
+    arr.push(img);
+    imagesByBook.set(img.book_id, arr);
+  });
+
+  return books.map((b) => ({
+    ...b,
+    seller: null,
+    book_images: imagesByBook.get(b.id) ?? [],
+  }));
 }
 
 export async function insertBook(input: {
@@ -82,7 +157,6 @@ export async function insertBook(input: {
   condition: number;
   price: number;
   is_free: boolean;
-  images: string[];
   description?: string;
   distance_km?: number;
 }): Promise<BookRow | null> {
@@ -92,14 +166,36 @@ export async function insertBook(input: {
   const { data, error } = await supabase
     .from('books')
     .insert({
-      ...input,
+      title: input.title,
+      author: input.author,
+      subject: input.subject,
+      course_code: input.course_code,
+      edition: input.edition || null,
+      isbn: input.isbn || null,
+      condition: input.condition,
+      price: input.price,
+      is_free: input.is_free,
+      images: [],
+      description: input.description || null,
+      distance_km: input.distance_km ?? 0,
       original_owner_id: userData.user.id,
       current_owner_id: userData.user.id,
     })
     .select('*')
     .single();
-  if (error) throw error;
+  if (error) {
+    console.error('[db] insertBook error:', error.message);
+    throw error;
+  }
   return data;
+}
+
+export async function deleteBook(bookId: string): Promise<void> {
+  const { error } = await supabase.from('books').delete().eq('id', bookId);
+  if (error) {
+    console.error('[db] deleteBook error:', error.message);
+    throw error;
+  }
 }
 
 // ---------- Profiles ----------

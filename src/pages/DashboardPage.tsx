@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { BookOpen, ArrowDownLeft, ArrowUpRight, Leaf, TrendingUp, Recycle, Clock, CheckCircle2, XCircle, Plus, Bell, Sparkles } from 'lucide-react';
+import { BookOpen, ArrowDownLeft, ArrowUpRight, Leaf, TrendingUp, Recycle, Clock, CheckCircle2, XCircle, Plus, Bell, Sparkles, Settings, Save, X } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import { DEFAULT_BOOK_IMAGE } from '@/lib/storage';
-import { fetchBooksByOriginalOwner, fetchBooksBySeller, fetchTransactionsForUser, fetchNotifications, fetchBookRequests } from '@/lib/db';
-import type { BookRow, TransactionWithDetails, NotificationWithBook, BookRequestRow } from '@/lib/types';
+import { fetchBooksByOriginalOwner, fetchBooksBySeller, fetchTransactionsForUser, fetchNotifications, fetchBookRequests, updateProfile } from '@/lib/db';
+import type { BookWithSeller, TransactionWithDetails, NotificationWithBook, BookRequestRow } from '@/lib/types';
 import StarRating from '@/components/StarRating';
 import Spinner from '@/components/Spinner';
+import AvatarPicker from '@/components/AvatarPicker';
 
 const conditionLabels: Record<number, string> = {
   5: 'Like New', 4: 'Very Good', 3: 'Good', 2: 'Fair', 1: 'Poor',
@@ -15,12 +16,16 @@ const conditionLabels: Record<number, string> = {
 export default function DashboardPage() {
   const { user, profile, loading } = useAuth();
   const navigate = useNavigate();
-  const [listedBooks, setListedBooks] = useState<BookRow[]>([]);
-  const [activeBooks, setActiveBooks] = useState<BookRow[]>([]);
+  const [listedBooks, setListedBooks] = useState<BookWithSeller[]>([]);
+  const [activeBooks, setActiveBooks] = useState<BookWithSeller[]>([]);
   const [transactions, setTransactions] = useState<TransactionWithDetails[]>([]);
   const [notifications, setNotifications] = useState<NotificationWithBook[]>([]);
   const [bookRequests, setBookRequests] = useState<BookRequestRow[]>([]);
   const [dataLoading, setDataLoading] = useState(true);
+  const [showEditProfile, setShowEditProfile] = useState(false);
+  const [editForm, setEditForm] = useState({ name: '', bio: '', avatar: '' });
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [profileSaved, setProfileSaved] = useState(false);
 
   useEffect(() => {
     if (!user) return;
@@ -51,6 +56,41 @@ export default function DashboardPage() {
     return () => { mounted = false; };
   }, [user]);
 
+  const refreshProfile = useAuth().refreshProfile;
+
+  const openEditProfile = () => {
+    setEditForm({
+      name: profile?.name ?? '',
+      bio: profile?.bio ?? '',
+      avatar: profile?.avatar ?? '',
+    });
+    setShowEditProfile(true);
+    setProfileSaved(false);
+  };
+
+  const handleSaveProfile = async () => {
+    if (!user || !profile) return;
+    setSavingProfile(true);
+    setProfileSaved(false);
+    try {
+      await updateProfile(user.id, {
+        name: editForm.name.trim() || profile.name,
+        bio: editForm.bio.trim(),
+        avatar: editForm.avatar || null,
+      });
+      await refreshProfile();
+      setProfileSaved(true);
+      setTimeout(() => {
+        setShowEditProfile(false);
+        setProfileSaved(false);
+      }, 1500);
+    } catch {
+      setProfileSaved(false);
+    } finally {
+      setSavingProfile(false);
+    }
+  };
+
   if (loading) return <Spinner label="Loading your dashboard…" />;
   if (!user) {
     return (
@@ -80,12 +120,20 @@ export default function DashboardPage() {
           <h1 className="text-2xl font-bold text-gray-900">My Dashboard</h1>
           <p className="text-gray-500">Welcome back, {profile?.name ?? 'Student'}.</p>
         </div>
-        <button
-          onClick={() => navigate('/list')}
-          className="flex items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 font-semibold text-white hover:bg-emerald-700"
-        >
-          <Plus size={18} /> List a book
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={openEditProfile}
+            className="flex items-center justify-center gap-2 rounded-xl bg-white border border-gray-200 px-4 py-2.5 font-semibold text-gray-700 hover:bg-gray-50 transition-colors"
+          >
+            <Settings size={18} /> Edit Profile
+          </button>
+          <button
+            onClick={() => navigate('/list')}
+            className="flex items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 font-semibold text-white hover:bg-emerald-700"
+          >
+            <Plus size={18} /> List a book
+          </button>
+        </div>
       </div>
 
       {/* Impact cards */}
@@ -145,7 +193,12 @@ export default function DashboardPage() {
                     to={`/book/${b.id}`}
                     className="flex items-center gap-3 rounded-xl border border-gray-100 p-3 hover:border-emerald-200 hover:bg-emerald-50/30 transition-colors"
                   >
-                    <img src={b.images[0] || DEFAULT_BOOK_IMAGE} alt={b.title} className="h-14 w-14 rounded-lg object-cover" />
+                    <img
+                      src={b.book_images?.[0]?.image_url || b.images?.[0] || DEFAULT_BOOK_IMAGE}
+                      alt={b.title}
+                      onError={(e) => { (e.target as HTMLImageElement).src = DEFAULT_BOOK_IMAGE; }}
+                      className="h-14 w-14 rounded-lg object-cover"
+                    />
                     <div className="flex-1 min-w-0">
                       <p className="font-medium text-gray-900 truncate">{b.title}</p>
                       <p className="text-xs text-gray-500">{b.course_code} · {conditionLabels[b.condition]}</p>
@@ -259,6 +312,89 @@ export default function DashboardPage() {
             <p className="mt-4 text-sm text-emerald-50 flex items-center gap-1.5">
               <TrendingUp size={15} /> Every book you pass on keeps ~2 kg of CO₂ out of the atmosphere.
             </p>
+          </div>
+        </div>
+      )}
+      {/* Edit Profile Modal */}
+      {showEditProfile && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4">
+          <div className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-2xl bg-white shadow-xl">
+            <div className="flex items-center justify-between border-b border-gray-100 p-5">
+              <h2 className="text-lg font-bold text-gray-900">Edit your profile</h2>
+              <button
+                onClick={() => setShowEditProfile(false)}
+                className="rounded-lg p-1.5 text-gray-400 hover:bg-gray-100 hover:text-gray-700"
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-5">
+              {/* Avatar picker */}
+              <AvatarPicker
+                currentAvatar={editForm.avatar || null}
+                userId={user.id}
+                seed={user.id}
+                onAvatarChange={(url) => setEditForm((f) => ({ ...f, avatar: url }))}
+              />
+
+              {/* Name */}
+              <div>
+                <label className="text-sm font-medium text-gray-700">Full name</label>
+                <input
+                  value={editForm.name}
+                  onChange={(e) => setEditForm((f) => ({ ...f, name: e.target.value }))}
+                  placeholder="Your name"
+                  className="mt-1.5 w-full rounded-xl border border-gray-200 px-4 py-2.5 focus:outline-none focus:border-emerald-400"
+                />
+              </div>
+
+              {/* Bio */}
+              <div>
+                <label className="text-sm font-medium text-gray-700">Bio</label>
+                <textarea
+                  value={editForm.bio}
+                  onChange={(e) => setEditForm((f) => ({ ...f, bio: e.target.value }))}
+                  rows={3}
+                  placeholder="Tell other students a bit about yourself"
+                  className="mt-1.5 w-full rounded-xl border border-gray-200 px-4 py-2.5 focus:outline-none focus:border-emerald-400 resize-none"
+                />
+              </div>
+
+              {/* College / course info (read-only display) */}
+              <div className="grid grid-cols-2 gap-3">
+                <div className="rounded-xl bg-gray-50 px-4 py-3">
+                  <p className="text-xs text-gray-500">College</p>
+                  <p className="text-sm font-medium text-gray-700">{profile?.college ?? 'Not set'}</p>
+                </div>
+                <div className="rounded-xl bg-gray-50 px-4 py-3">
+                  <p className="text-xs text-gray-500">Course / Branch</p>
+                  <p className="text-sm font-medium text-gray-700">{profile?.course_branch ?? 'Not set'}</p>
+                </div>
+              </div>
+
+              {profileSaved && (
+                <div className="flex items-center gap-2 rounded-lg bg-emerald-50 px-3 py-2.5 text-sm text-emerald-700">
+                  <CheckCircle2 size={18} /> Profile saved successfully!
+                </div>
+              )}
+
+              <div className="flex gap-3 pt-2">
+                <button
+                  onClick={() => setShowEditProfile(false)}
+                  className="flex-1 rounded-xl bg-gray-100 px-4 py-2.5 font-semibold text-gray-700 hover:bg-gray-200"
+                >
+                  Cancel
+                </button>
+                <button
+                  onClick={handleSaveProfile}
+                  disabled={savingProfile}
+                  className="flex-1 flex items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 font-semibold text-white hover:bg-emerald-700 disabled:opacity-60"
+                >
+                  {savingProfile ? 'Saving…' : <><Save size={16} /> Save changes</>}
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       )}

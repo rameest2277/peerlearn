@@ -88,9 +88,9 @@ export default function Navbar() {
                   className="flex items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-gray-100"
                 >
                   <img
-                    src={profile?.avatar ?? `https://i.pravatar.cc/100?u=${user.id}`}
+                    src={profile?.avatar ?? `https://api.dicebear.com/7.x/adventurer/svg?seed=${user.id}`}
                     alt="avatar"
-                    className="h-8 w-8 rounded-full object-cover"
+                    className="h-8 w-8 rounded-full object-cover bg-gray-100"
                   />
                   <span className="text-sm font-medium text-gray-700 max-w-[8rem] truncate">
                     {profile?.name ?? 'Profile'}

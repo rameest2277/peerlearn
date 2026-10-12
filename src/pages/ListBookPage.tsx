@@ -1,21 +1,21 @@
 import { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
-import { Upload, X, CheckCircle2, ImagePlus, BookOpen } from 'lucide-react';
+import { Upload, X, CheckCircle2, ImagePlus, BookOpen, AlertCircle } from 'lucide-react';
 import StarRating from '@/components/StarRating';
 import { useAuth } from '@/lib/auth';
-import { insertBook, triggerMatchNotify } from '@/lib/db';
-import { uploadBookImages, DEFAULT_BOOK_IMAGE } from '@/lib/storage';
-
-const placeholderImages = [
-  'https://images.pexels.com/photos/7054526/pexels-photo-7054526.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',
-  'https://images.pexels.com/photos/5226070/pexels-photo-5226070.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',
-  'https://images.pexels.com/photos/327882/pexels-photo-327882.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',
-];
+import { insertBook, deleteBook, triggerMatchNotify } from '@/lib/db';
+import {
+  compressImage,
+  validateImageFile,
+  uploadAndSaveBookImages,
+  MAX_IMAGES,
+  MAX_IMAGE_SIZE,
+  ACCEPTED_TYPES,
+} from '@/lib/storage';
 
 interface PhotoEntry {
-  file: File | null;
+  file: File;
   preview: string;
-  isPlaceholder: boolean;
 }
 
 export default function ListBookPage() {
@@ -36,7 +36,6 @@ export default function ListBookPage() {
   const [photos, setPhotos] = useState<PhotoEntry[]>([]);
   const [submitted, setSubmitted] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [uploading, setUploading] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   const update = (key: keyof typeof form, value: string | number | boolean) =>
@@ -45,21 +44,21 @@ export default function ListBookPage() {
   const handleFiles = (files: FileList | null) => {
     if (!files) return;
     const next = [...photos];
-    Array.from(files).forEach((file) => {
-      if (next.length < 3) {
-        next.push({ file, preview: URL.createObjectURL(file), isPlaceholder: false });
+    for (const file of Array.from(files)) {
+      if (next.length >= MAX_IMAGES) break;
+      const validationError = validateImageFile(file);
+      if (validationError) {
+        setErrors((e) => ({ ...e, photos: validationError }));
+        continue;
       }
-    });
+      next.push({ file, preview: URL.createObjectURL(file) });
+    }
     setPhotos(next);
+    setErrors((e) => ({ ...e, photos: '' }));
   };
 
   const removePhoto = (idx: number) =>
     setPhotos((p) => p.filter((_, i) => i !== idx));
-
-  const addPlaceholder = () => {
-    if (photos.length >= 3) return;
-    setPhotos((p) => [...p, { file: null, preview: placeholderImages[p.length], isPlaceholder: true }]);
-  };
 
   const validate = () => {
     const e: Record<string, string> = {};
@@ -67,7 +66,7 @@ export default function ListBookPage() {
     if (!form.courseCode.trim()) e.courseCode = 'Course code is required';
     if (!form.author.trim()) e.author = 'Author is required';
     if (!form.isFree && (!form.price.trim() || Number(form.price) <= 0)) e.price = 'Enter a valid price';
-    if (photos.length < 2) e.photos = 'Add at least 2 photos';
+    if (photos.length < 1) e.photos = 'Add at least 1 photo';
     setErrors(e);
     return Object.keys(e).length === 0;
   };
@@ -80,16 +79,12 @@ export default function ListBookPage() {
       return;
     }
     setSubmitting(true);
-    setUploading(true);
+    setErrors({});
+
+    let createdBookId: string | null = null;
+
     try {
-      const imageUrls = await uploadBookImages(
-        photos.filter((p) => p.file !== null).map((p) => p.file!)
-      );
-      const placeholderUrls = photos.filter((p) => p.isPlaceholder).map((p) => p.preview);
-      const allImages = [...imageUrls, ...placeholderUrls];
-
-      const finalImages = allImages.length > 0 ? allImages : [DEFAULT_BOOK_IMAGE];
-
+      // 1. Create the book row first (no images yet)
       const book = await insertBook({
         title: form.title.trim(),
         author: form.author.trim(),
@@ -100,19 +95,46 @@ export default function ListBookPage() {
         condition: form.condition,
         price: form.isFree ? 0 : Number(form.price),
         is_free: form.isFree,
-        images: finalImages,
         description: form.description.trim() || undefined,
         distance_km: Math.round(Math.random() * 15 * 10) / 10,
       });
-      setSubmitted(true);
-      if (book) {
-        triggerMatchNotify(book.id).catch(() => {});
+
+      if (!book) throw new Error('Failed to create book listing.');
+      createdBookId = book.id;
+
+      // 2. Compress all images client-side
+      const compressedFiles: File[] = [];
+      for (const photo of photos) {
+        try {
+          const compressed = await compressImage(photo.file);
+          compressedFiles.push(compressed);
+        } catch {
+          // If compression fails, use the original file
+          compressedFiles.push(photo.file);
+        }
       }
+
+      // 3. Upload to storage + insert book_images rows
+      await uploadAndSaveBookImages(compressedFiles, user.id, book.id);
+
+      // 4. Trigger AI match notification for wanted books
+      triggerMatchNotify(book.id).catch(() => {});
+
+      setSubmitted(true);
     } catch (err) {
-      setErrors({ submit: err instanceof Error ? err.message : 'Failed to list book.' });
+      const msg = err instanceof Error ? err.message : 'Failed to list book.';
+      setErrors({ submit: msg });
+
+      // Rollback: delete the book if it was created but image upload failed
+      if (createdBookId) {
+        try {
+          await deleteBook(createdBookId);
+        } catch {
+          // Best-effort cleanup
+        }
+      }
     } finally {
       setSubmitting(false);
-      setUploading(false);
     }
   };
 
@@ -165,7 +187,7 @@ export default function ListBookPage() {
   return (
     <div className="max-w-3xl mx-auto px-4 sm:px-6 py-8">
       <h1 className="text-2xl font-bold text-gray-900">List a book</h1>
-      <p className="mt-1 text-gray-500">Fill in the details and upload 2-3 clear photos.</p>
+      <p className="mt-1 text-gray-500">Fill in the details and upload up to 5 clear photos.</p>
 
       <form onSubmit={handleSubmit} className="mt-6 space-y-6">
         <div className="rounded-2xl bg-white border border-gray-200 p-6 space-y-5">
@@ -290,9 +312,12 @@ export default function ListBookPage() {
 
         {/* Photos */}
         <div className="rounded-2xl bg-white border border-gray-200 p-6">
-          <label className="text-sm font-medium text-gray-700">Upload 2-3 photos</label>
-          <div className="mt-3 grid grid-cols-3 gap-3">
-            {[0, 1, 2].map((slot) => {
+          <div className="flex items-center justify-between">
+            <label className="text-sm font-medium text-gray-700">Upload photos</label>
+            <span className="text-xs text-gray-400">{photos.length}/{MAX_IMAGES} added</span>
+          </div>
+          <div className="mt-3 grid grid-cols-3 sm:grid-cols-5 gap-3">
+            {Array.from({ length: MAX_IMAGES }).map((_, slot) => {
               const photo = photos[slot];
               return (
                 <div key={slot} className="relative aspect-square">
@@ -311,7 +336,7 @@ export default function ListBookPage() {
                     <label className="flex h-full w-full cursor-pointer items-center justify-center rounded-xl border-2 border-dashed border-gray-300 hover:border-emerald-400 hover:bg-emerald-50/50 transition-colors">
                       <input
                         type="file"
-                        accept="image/*"
+                        accept={ACCEPTED_TYPES.join(',')}
                         className="hidden"
                         onChange={(e) => handleFiles(e.target.files)}
                       />
@@ -331,21 +356,15 @@ export default function ListBookPage() {
           </div>
           {errors.photos && <p className="mt-2 text-xs text-red-500">{errors.photos}</p>}
           <p className="mt-2 text-xs text-gray-400">
-            Tip: use placeholder photos for this demo. {photos.length}/3 added.
+            JPG, PNG, or WebP. Max {Math.round(MAX_IMAGE_SIZE / 1024 / 1024)} MB per image. Images are automatically compressed.
           </p>
-          {photos.length < 3 && (
-            <button
-              type="button"
-              onClick={addPlaceholder}
-              className="mt-2 text-xs font-medium text-emerald-600 hover:underline"
-            >
-              Use sample photo instead
-            </button>
-          )}
         </div>
 
         {errors.submit && (
-          <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600">{errors.submit}</p>
+          <div className="flex items-start gap-2 rounded-lg bg-red-50 px-3 py-3 text-sm text-red-600">
+            <AlertCircle size={18} className="shrink-0 mt-0.5" />
+            <span>{errors.submit}</span>
+          </div>
         )}
 
         <button
@@ -353,7 +372,7 @@ export default function ListBookPage() {
           disabled={submitting}
           className="w-full rounded-xl bg-emerald-600 px-5 py-3.5 font-semibold text-white hover:bg-emerald-700 transition-colors disabled:opacity-60"
         >
-          {uploading ? 'Uploading photos…' : submitting ? 'Publishing…' : 'Publish listing'}
+          {submitting ? 'Publishing…' : 'Publish listing'}
         </button>
       </form>
     </div>

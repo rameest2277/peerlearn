@@ -28,6 +28,7 @@ export default function BookDetailPage() {
   const [bookRow, setBookRow] = useState<BookWithSeller | null>(null);
   const [loading, setLoading] = useState(true);
   const [activeImg, setActiveImg] = useState(0);
+  const [mainImgSrc, setMainImgSrc] = useState<string | null>(null);
   const [requested, setRequested] = useState(false);
   const [requestError, setRequestError] = useState<string | null>(null);
   const [journey, setJourney] = useState<TransactionWithDetails[]>([]);
@@ -114,7 +115,12 @@ export default function BookDetailPage() {
         {/* Image gallery */}
         <div>
           <div className="relative aspect-[4/3] rounded-2xl overflow-hidden bg-gray-100 border border-gray-200">
-            <img src={bookRow.images[activeImg] ?? bookRow.images[0] ?? DEFAULT_BOOK_IMAGE} alt={bookRow.title} className="h-full w-full object-cover" />
+            <img
+              src={mainImgSrc ?? bookRow.images[activeImg] ?? bookRow.images[0] ?? DEFAULT_BOOK_IMAGE}
+              alt={bookRow.title}
+              onError={() => setMainImgSrc(DEFAULT_BOOK_IMAGE)}
+              className="h-full w-full object-cover"
+            />
             {bookRow.images.length > 1 && (
               <>
                 <button

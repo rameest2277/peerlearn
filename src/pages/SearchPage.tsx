@@ -189,7 +189,22 @@ export default function SearchPage() {
           </div>
 
           {loading ? (
-            <Spinner label="Loading books…" />
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-5">
+              {Array.from({ length: 6 }).map((_, i) => (
+                <div key={i} className="rounded-2xl bg-white border border-gray-200 overflow-hidden animate-pulse">
+                  <div className="aspect-[4/3] bg-gray-200" />
+                  <div className="p-4 space-y-3">
+                    <div className="h-4 bg-gray-200 rounded w-3/4" />
+                    <div className="h-3 bg-gray-200 rounded w-1/2" />
+                    <div className="h-6 bg-gray-200 rounded w-1/3" />
+                    <div className="flex items-center gap-2 pt-2">
+                      <div className="h-7 w-7 rounded-full bg-gray-200" />
+                      <div className="h-3 bg-gray-200 rounded w-20" />
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
           ) : results.length === 0 ? (
             <div className="rounded-2xl bg-white border border-gray-200 p-12 text-center">
               <p className="text-gray-500">No books match your filters. Try widening your search.</p>

@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom';
+import { useState } from 'react';
 import { MapPin, Eye } from 'lucide-react';
 import type { Book } from '@/data/types';
 import { getSellerById } from '@/data/sellers';
@@ -15,13 +16,15 @@ const conditionLabels: Record<number, string> = {
 
 export default function BookCard({ book }: { book: Book }) {
   const seller = getSellerById(book.sellerId);
+  const [imgSrc, setImgSrc] = useState(book.images[0] || DEFAULT_BOOK_IMAGE);
   return (
     <div className="group flex flex-col overflow-hidden rounded-2xl bg-white border border-gray-200 shadow-sm hover:shadow-lg hover:-translate-y-0.5 transition-all duration-200">
       <Link to={`/book/${book.id}`} className="relative aspect-[4/3] overflow-hidden bg-gray-100">
         <img
-          src={book.images[0] || DEFAULT_BOOK_IMAGE}
+          src={imgSrc}
           alt={book.title}
           loading="lazy"
+          onError={() => setImgSrc(DEFAULT_BOOK_IMAGE)}
           className="h-full w-full object-cover group-hover:scale-105 transition-transform duration-300"
         />
         <span className="absolute top-3 left-3 rounded-full bg-emerald-600/90 px-2.5 py-1 text-xs font-semibold text-white backdrop-blur-sm">

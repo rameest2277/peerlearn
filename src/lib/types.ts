@@ -57,8 +57,18 @@ export interface ReviewRow {
   created_at: string;
 }
 
+export interface BookImageRow {
+  id: string;
+  book_id: string;
+  image_url: string;
+  storage_path: string;
+  position: number;
+  created_at: string;
+}
+
 export interface BookWithSeller extends BookRow {
   seller: ProfileRow | null;
+  book_images?: BookImageRow[];
 }
 
 export interface TransactionWithDetails extends TransactionRow {
@@ -116,7 +126,7 @@ export function profileToSeller(p: ProfileRow, reviews: ReviewWithBuyer[] = []):
     id: p.id,
     name: p.name,
     college: p.college ?? '',
-    avatar: p.avatar ?? `https://i.pravatar.cc/150?u=${p.id}`,
+    avatar: p.avatar ?? `https://api.dicebear.com/7.x/adventurer/svg?seed=${p.id}`,
     rating: Number(p.rating) || 0,
     booksSold: p.books_sold ?? 0,
     responseTime: p.response_time ?? '',
@@ -130,7 +140,7 @@ export function reviewRowToReview(r: ReviewWithBuyer): Review {
   return {
     id: r.id,
     buyerName: r.buyer?.name ?? 'Anonymous',
-    buyerAvatar: r.buyer?.avatar ?? `https://i.pravatar.cc/100?u=${r.buyer_id}`,
+    buyerAvatar: r.buyer?.avatar ?? `https://api.dicebear.com/7.x/fun-emoji/svg?seed=${r.buyer_id}`,
     rating: r.rating,
     comment: r.comment ?? '',
     date: r.created_at,
@@ -138,6 +148,9 @@ export function reviewRowToReview(r: ReviewWithBuyer): Review {
 }
 
 export function bookRowToBook(b: BookWithSeller): Book {
+  const images = b.book_images && b.book_images.length > 0
+    ? b.book_images.sort((a, c) => a.position - c.position).map((img) => img.image_url)
+    : b.images?.length ? b.images : [DEFAULT_BOOK_IMAGE];
   return {
     id: b.id,
     title: b.title,
@@ -146,7 +159,7 @@ export function bookRowToBook(b: BookWithSeller): Book {
     price: Number(b.price) || 0,
     condition: b.condition,
     sellerId: b.current_owner_id,
-    images: b.images?.length ? b.images : [DEFAULT_BOOK_IMAGE],
+    images,
     description: b.description ?? '',
     distanceKm: Number(b.distance_km) || 0,
     listedDate: b.created_at,
