@@ -150,9 +150,16 @@ export function reviewRowToReview(r: ReviewWithBuyer): Review {
 }
 
 export function bookRowToBook(b: BookWithSeller): Book {
-  const images = b.book_images && b.book_images.length > 0
-    ? b.book_images.sort((a, c) => a.position - c.position).map((img) => img.image_url)
-    : b.images?.length ? b.images : [DEFAULT_BOOK_IMAGE];
+  let images: string[];
+  if (b.book_images && b.book_images.length > 0) {
+    images = b.book_images.sort((a, c) => a.position - c.position).map((img) => img.image_url);
+  } else if (b.images?.length) {
+    images = b.images;
+  } else if (b.isbn) {
+    images = [`https://covers.openlibrary.org/b/isbn/${b.isbn}-L.jpg`];
+  } else {
+    images = [DEFAULT_BOOK_IMAGE];
+  }
   return {
     id: b.id,
     title: b.title,

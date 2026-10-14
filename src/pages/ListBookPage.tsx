@@ -4,6 +4,7 @@ import { Upload, X, CheckCircle2, ImagePlus, BookOpen, AlertCircle } from 'lucid
 import StarRating from '@/components/StarRating';
 import { useAuth } from '@/lib/auth';
 import { insertBook, deleteBook, triggerMatchNotify } from '@/lib/db';
+import { supabase } from '@/lib/supabase';
 import {
   compressImage,
   validateImageFile,
@@ -34,12 +35,23 @@ export default function ListBookPage() {
     isFree: false,
   });
   const [photos, setPhotos] = useState<PhotoEntry[]>([]);
+  const [isbnPreview, setIsbnPreview] = useState<string | null>(null);
   const [submitted, setSubmitted] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   const update = (key: keyof typeof form, value: string | number | boolean) =>
     setForm((f) => ({ ...f, [key]: value }));
+
+  const handleIsbnChange = (value: string) => {
+    update('isbn', value);
+    const trimmed = value.trim();
+    if (trimmed.length >= 10) {
+      setIsbnPreview(`https://covers.openlibrary.org/b/isbn/${trimmed}-L.jpg`);
+    } else {
+      setIsbnPreview(null);
+    }
+  };
 
   const handleFiles = (files: FileList | null) => {
     if (!files) return;
@@ -66,7 +78,7 @@ export default function ListBookPage() {
     if (!form.courseCode.trim()) e.courseCode = 'Course code is required';
     if (!form.author.trim()) e.author = 'Author is required';
     if (!form.isFree && (!form.price.trim() || Number(form.price) <= 0)) e.price = 'Enter a valid price';
-    if (photos.length < 1) e.photos = 'Add at least 1 photo';
+    if (photos.length < 1 && !form.isbn.trim()) e.photos = 'Add at least 1 photo or enter an ISBN for auto-cover';
     setErrors(e);
     return Object.keys(e).length === 0;
   };
@@ -109,13 +121,24 @@ export default function ListBookPage() {
           const compressed = await compressImage(photo.file);
           compressedFiles.push(compressed);
         } catch {
-          // If compression fails, use the original file
           compressedFiles.push(photo.file);
         }
       }
 
-      // 3. Upload to storage + insert book_images rows
-      await uploadAndSaveBookImages(compressedFiles, user.id, book.id);
+      // 3. Upload to storage + insert book_images rows (if user uploaded photos)
+      if (compressedFiles.length > 0) {
+        await uploadAndSaveBookImages(compressedFiles, user.id, book.id);
+      } else if (form.isbn.trim()) {
+        // No user photos but ISBN provided — set the ISBN cover as the image
+        const coverUrl = `https://covers.openlibrary.org/b/isbn/${form.isbn.trim()}-L.jpg`;
+        const { error: imgErr } = await supabase
+          .from('books')
+          .update({ images: [coverUrl] })
+          .eq('id', book.id);
+        if (imgErr) {
+          console.error('[ListBook] Failed to set ISBN cover:', imgErr.message);
+        }
+      }
 
       // 4. Trigger AI match notification for wanted books
       triggerMatchNotify(book.id).catch(() => {});
@@ -249,10 +272,24 @@ export default function ListBookPage() {
               <label className="text-sm font-medium text-gray-700">ISBN (optional)</label>
               <input
                 value={form.isbn}
-                onChange={(e) => update('isbn', e.target.value)}
+                onChange={(e) => handleIsbnChange(e.target.value)}
                 placeholder="e.g. 9780262033848"
                 className="mt-1.5 w-full rounded-xl border border-gray-200 px-4 py-2.5 focus:outline-none focus:border-emerald-400"
               />
+              {isbnPreview && (
+                <div className="mt-2 flex items-center gap-3 rounded-xl border border-emerald-100 bg-emerald-50/50 p-3">
+                  <img
+                    src={isbnPreview}
+                    alt="Book cover preview"
+                    onError={() => setIsbnPreview(null)}
+                    className="h-16 w-12 rounded object-cover shadow-sm"
+                  />
+                  <div>
+                    <p className="text-xs font-medium text-emerald-700">Real cover found</p>
+                    <p className="text-xs text-gray-500">If you skip uploading photos, this cover will be used automatically.</p>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
 
@@ -357,6 +394,7 @@ export default function ListBookPage() {
           {errors.photos && <p className="mt-2 text-xs text-red-500">{errors.photos}</p>}
           <p className="mt-2 text-xs text-gray-400">
             JPG, PNG, or WebP. Max {Math.round(MAX_IMAGE_SIZE / 1024 / 1024)} MB per image. Images are automatically compressed.
+            {form.isbn.trim() && ' Or skip photos and use the ISBN auto-cover.'}
           </p>
         </div>
 
