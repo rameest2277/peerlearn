@@ -1,6 +1,6 @@
 import { useParams, Link } from 'react-router-dom';
 import { useEffect, useState } from 'react';
-import { Clock, BookOpen, Star, GraduationCap, MessageCircle, Settings } from 'lucide-react';
+import { Clock, BookOpen, Star, GraduationCap, MessageCircle, Settings, MapPin } from 'lucide-react';
 import { fetchProfile, fetchBooksBySeller, fetchReviewsBySeller } from '@/lib/db';
 import { profileToSeller, bookRowToBook } from '@/lib/types';
 import type { ProfileRow, BookWithSeller, ReviewWithBuyer } from '@/lib/types';
@@ -74,6 +74,11 @@ export default function SellerProfilePage() {
             <p className="mt-1 flex items-center justify-center sm:justify-start gap-1.5 text-gray-600">
               <GraduationCap size={18} className="text-emerald-600" /> {seller.college}
             </p>
+            {profile.state && (
+              <p className="mt-0.5 flex items-center justify-center sm:justify-start gap-1.5 text-sm text-gray-500">
+                <MapPin size={14} className="text-emerald-500" /> {profile.state}
+              </p>
+            )}
             {profile.course_branch && (
               <p className="text-sm text-gray-500">{profile.course_branch}{profile.year_semester ? ` · ${profile.year_semester}` : ''}</p>
             )}

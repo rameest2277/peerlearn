@@ -236,7 +236,7 @@ export async function fetchProfiles(ids: string[]): Promise<ProfileRow[]> {
 
 export async function updateProfile(
   id: string,
-  patch: Partial<Pick<ProfileRow, 'name' | 'college' | 'course_branch' | 'year_semester' | 'bio' | 'avatar'>>
+  patch: Partial<Pick<ProfileRow, 'name' | 'college' | 'course_branch' | 'year_semester' | 'state' | 'bio' | 'avatar'>>
 ): Promise<void> {
   const { error } = await supabase.from('profiles').update(patch).eq('id', id);
   if (error) {

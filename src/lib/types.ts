@@ -7,6 +7,7 @@ export interface ProfileRow {
   college: string | null;
   course_branch: string | null;
   year_semester: string | null;
+  state: string | null;
   bio: string | null;
   avatar: string | null;
   rating: number;
@@ -126,6 +127,7 @@ export function profileToSeller(p: ProfileRow, reviews: ReviewWithBuyer[] = []):
     id: p.id,
     name: p.name,
     college: p.college ?? '',
+    state: p.state ?? '',
     avatar: p.avatar ?? `https://api.dicebear.com/7.x/adventurer/svg?seed=${p.id}`,
     rating: Number(p.rating) || 0,
     booksSold: p.books_sold ?? 0,

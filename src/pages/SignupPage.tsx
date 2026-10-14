@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Leaf, Mail, Lock, User, GraduationCap, BookOpen, Calendar, ArrowRight, Phone } from 'lucide-react';
+import { Leaf, Mail, Lock, User, GraduationCap, BookOpen, Calendar, ArrowRight, Phone, MapPin } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
+import { INDIAN_STATES } from '@/lib/states';
 
 export default function SignupPage() {
   const navigate = useNavigate();
@@ -13,6 +14,7 @@ export default function SignupPage() {
     college: '',
     course_branch: '',
     year_semester: '',
+    state: '',
     whatsapp_number: '',
     whatsapp_consent: false,
   });
@@ -33,6 +35,7 @@ export default function SignupPage() {
       college: form.college.trim(),
       course_branch: form.course_branch.trim(),
       year_semester: form.year_semester.trim(),
+      state: form.state,
       whatsapp_number: form.whatsapp_number.trim(),
       whatsapp_consent: form.whatsapp_consent,
     });
@@ -109,6 +112,23 @@ export default function SignupPage() {
                 className="flex-1 bg-transparent py-2.5 focus:outline-none"
                 required
               />
+            </div>
+          </div>
+          <div>
+            <label className="text-sm font-medium text-gray-700">State / Region</label>
+            <div className="mt-1.5 flex items-center gap-2 rounded-xl border border-gray-200 px-3 focus-within:border-emerald-400">
+              <MapPin size={18} className="text-gray-400" />
+              <select
+                value={form.state}
+                onChange={(e) => update('state', e.target.value)}
+                className="flex-1 bg-transparent py-2.5 focus:outline-none text-gray-900"
+                required
+              >
+                <option value="" disabled>Select your state</option>
+                {INDIAN_STATES.map((s) => (
+                  <option key={s} value={s}>{s}</option>
+                ))}
+              </select>
             </div>
           </div>
           <div className="grid grid-cols-2 gap-3">

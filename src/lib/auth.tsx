@@ -22,6 +22,7 @@ interface SignUpInput {
   college: string;
   course_branch: string;
   year_semester: string;
+  state: string;
   whatsapp_number?: string;
   whatsapp_consent?: boolean;
 }
@@ -82,6 +83,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           college: input.college,
           course_branch: input.course_branch,
           year_semester: input.year_semester,
+          state: input.state,
           whatsapp_number: input.whatsapp_number ?? '',
           whatsapp_consent: input.whatsapp_consent ?? false,
         },

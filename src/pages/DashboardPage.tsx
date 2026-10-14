@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { BookOpen, ArrowDownLeft, ArrowUpRight, Leaf, TrendingUp, Recycle, Clock, CheckCircle2, XCircle, Plus, Bell, Sparkles, Settings, Save, X } from 'lucide-react';
+import { BookOpen, ArrowDownLeft, ArrowUpRight, Leaf, TrendingUp, Recycle, Clock, CheckCircle2, XCircle, Plus, Bell, Sparkles, Settings, Save, X, MapPin } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import { DEFAULT_BOOK_IMAGE } from '@/lib/storage';
 import { fetchBooksByOriginalOwner, fetchBooksBySeller, fetchTransactionsForUser, fetchNotifications, fetchBookRequests, updateProfile } from '@/lib/db';
+import { INDIAN_STATES } from '@/lib/states';
 import type { BookWithSeller, TransactionWithDetails, NotificationWithBook, BookRequestRow } from '@/lib/types';
 import StarRating from '@/components/StarRating';
 import Spinner from '@/components/Spinner';
@@ -26,6 +27,7 @@ export default function DashboardPage() {
   const [editForm, setEditForm] = useState({
     name: '', bio: '', avatar: '',
     college: '', course_branch: '', year_semester: '',
+    state: '',
   });
   const [savingProfile, setSavingProfile] = useState(false);
   const [profileSaved, setProfileSaved] = useState(false);
@@ -69,6 +71,7 @@ export default function DashboardPage() {
       college: profile?.college ?? '',
       course_branch: profile?.course_branch ?? '',
       year_semester: profile?.year_semester ?? '',
+      state: profile?.state ?? '',
     });
     setShowEditProfile(true);
     setProfileSaved(false);
@@ -86,6 +89,7 @@ export default function DashboardPage() {
         college: editForm.college.trim(),
         course_branch: editForm.course_branch.trim(),
         year_semester: editForm.year_semester.trim(),
+        state: editForm.state || null,
       });
       await refreshProfile();
       setProfileSaved(true);
@@ -398,6 +402,22 @@ export default function DashboardPage() {
                     placeholder="e.g. 3rd Year, Semester 6"
                     className="mt-1.5 w-full rounded-xl border border-gray-200 px-4 py-2.5 focus:outline-none focus:border-emerald-400"
                   />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="text-sm font-medium text-gray-700">State / Region</label>
+                  <div className="mt-1.5 flex items-center gap-2 rounded-xl border border-gray-200 px-3 focus-within:border-emerald-400">
+                    <MapPin size={18} className="text-gray-400" />
+                    <select
+                      value={editForm.state}
+                      onChange={(e) => setEditForm((f) => ({ ...f, state: e.target.value }))}
+                      className="flex-1 bg-transparent py-2.5 focus:outline-none text-gray-900"
+                    >
+                      <option value="">Select your state</option>
+                      {INDIAN_STATES.map((s) => (
+                        <option key={s} value={s}>{s}</option>
+                      ))}
+                    </select>
+                  </div>
                 </div>
               </div>
 

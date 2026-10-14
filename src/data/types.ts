@@ -2,6 +2,7 @@ export interface Seller {
   id: string;
   name: string;
   college: string;
+  state: string;
   avatar: string;
   rating: number;
   booksSold: number;
