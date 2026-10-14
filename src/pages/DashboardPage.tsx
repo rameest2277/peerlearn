@@ -23,7 +23,10 @@ export default function DashboardPage() {
   const [bookRequests, setBookRequests] = useState<BookRequestRow[]>([]);
   const [dataLoading, setDataLoading] = useState(true);
   const [showEditProfile, setShowEditProfile] = useState(false);
-  const [editForm, setEditForm] = useState({ name: '', bio: '', avatar: '' });
+  const [editForm, setEditForm] = useState({
+    name: '', bio: '', avatar: '',
+    college: '', course_branch: '', year_semester: '',
+  });
   const [savingProfile, setSavingProfile] = useState(false);
   const [profileSaved, setProfileSaved] = useState(false);
 
@@ -63,6 +66,9 @@ export default function DashboardPage() {
       name: profile?.name ?? '',
       bio: profile?.bio ?? '',
       avatar: profile?.avatar ?? '',
+      college: profile?.college ?? '',
+      course_branch: profile?.course_branch ?? '',
+      year_semester: profile?.year_semester ?? '',
     });
     setShowEditProfile(true);
     setProfileSaved(false);
@@ -77,6 +83,9 @@ export default function DashboardPage() {
         name: editForm.name.trim() || profile.name,
         bio: editForm.bio.trim(),
         avatar: editForm.avatar || null,
+        college: editForm.college.trim(),
+        course_branch: editForm.course_branch.trim(),
+        year_semester: editForm.year_semester.trim(),
       });
       await refreshProfile();
       setProfileSaved(true);
@@ -361,15 +370,34 @@ export default function DashboardPage() {
                 />
               </div>
 
-              {/* College / course info (read-only display) */}
-              <div className="grid grid-cols-2 gap-3">
-                <div className="rounded-xl bg-gray-50 px-4 py-3">
-                  <p className="text-xs text-gray-500">College</p>
-                  <p className="text-sm font-medium text-gray-700">{profile?.college ?? 'Not set'}</p>
+              {/* College / course / year (all editable) */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="text-sm font-medium text-gray-700">College</label>
+                  <input
+                    value={editForm.college}
+                    onChange={(e) => setEditForm((f) => ({ ...f, college: e.target.value }))}
+                    placeholder="e.g. IIT Bombay"
+                    className="mt-1.5 w-full rounded-xl border border-gray-200 px-4 py-2.5 focus:outline-none focus:border-emerald-400"
+                  />
                 </div>
-                <div className="rounded-xl bg-gray-50 px-4 py-3">
-                  <p className="text-xs text-gray-500">Course / Branch</p>
-                  <p className="text-sm font-medium text-gray-700">{profile?.course_branch ?? 'Not set'}</p>
+                <div>
+                  <label className="text-sm font-medium text-gray-700">Course / Branch</label>
+                  <input
+                    value={editForm.course_branch}
+                    onChange={(e) => setEditForm((f) => ({ ...f, course_branch: e.target.value }))}
+                    placeholder="e.g. Computer Science"
+                    className="mt-1.5 w-full rounded-xl border border-gray-200 px-4 py-2.5 focus:outline-none focus:border-emerald-400"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="text-sm font-medium text-gray-700">Year / Semester</label>
+                  <input
+                    value={editForm.year_semester}
+                    onChange={(e) => setEditForm((f) => ({ ...f, year_semester: e.target.value }))}
+                    placeholder="e.g. 3rd Year, Semester 6"
+                    className="mt-1.5 w-full rounded-xl border border-gray-200 px-4 py-2.5 focus:outline-none focus:border-emerald-400"
+                  />
                 </div>
               </div>
 

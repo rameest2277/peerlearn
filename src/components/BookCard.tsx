@@ -5,6 +5,7 @@ import type { Book } from '@/data/types';
 import { getSellerById } from '@/data/sellers';
 import { DEFAULT_BOOK_IMAGE } from '@/lib/storage';
 import StarRating from './StarRating';
+import AvatarImage from './AvatarImage';
 
 const conditionLabels: Record<number, string> = {
   5: 'Like New',
@@ -61,7 +62,7 @@ export default function BookCard({ book }: { book: Book }) {
         <div className="mt-3 pt-3 border-t border-gray-100 flex items-center justify-between">
           {seller && (
             <Link to={`/profile/${seller.id}`} className="flex items-center gap-2 min-w-0">
-              <img src={seller.avatar} alt={seller.name} className="h-7 w-7 rounded-full object-cover" />
+              <AvatarImage src={seller.avatar} fallbackSeed={seller.id} alt={seller.name} className="h-7 w-7 rounded-full" />
               <div className="min-w-0">
                 <p className="text-xs font-medium text-gray-700 truncate">{seller.name}</p>
                 <StarRating value={seller.rating} size={11} showValue />

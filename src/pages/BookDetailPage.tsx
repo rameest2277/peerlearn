@@ -10,6 +10,7 @@ import { DEFAULT_BOOK_IMAGE } from '@/lib/storage';
 import StarRating from '@/components/StarRating';
 import BookCard from '@/components/BookCard';
 import Spinner from '@/components/Spinner';
+import AvatarImage from '@/components/AvatarImage';
 
 const conditionLabels: Record<number, string> = {
   5: 'Like New', 4: 'Very Good', 3: 'Good', 2: 'Fair', 1: 'Poor',
@@ -208,7 +209,7 @@ export default function BookDetailPage() {
           {seller && (
             <div className="mt-6 rounded-2xl border border-gray-200 p-4">
               <Link to={`/profile/${seller.id}`} className="flex items-center gap-3">
-                <img src={seller.avatar} alt={seller.name} className="h-12 w-12 rounded-full object-cover" />
+                <AvatarImage src={seller.avatar} fallbackSeed={seller.id} alt={seller.name} className="h-12 w-12 rounded-full" />
                 <div className="flex-1">
                   <p className="font-semibold text-gray-900">{seller.name}</p>
                   <p className="text-sm text-gray-500">{seller.college}</p>

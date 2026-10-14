@@ -1,18 +1,21 @@
 import { useParams, Link } from 'react-router-dom';
 import { useEffect, useState } from 'react';
-import { Clock, BookOpen, Star, GraduationCap, MessageCircle } from 'lucide-react';
+import { Clock, BookOpen, Star, GraduationCap, MessageCircle, Settings } from 'lucide-react';
 import { fetchProfile, fetchBooksBySeller, fetchReviewsBySeller } from '@/lib/db';
 import { profileToSeller, bookRowToBook } from '@/lib/types';
-import type { ProfileRow, BookRow, ReviewWithBuyer } from '@/lib/types';
+import type { ProfileRow, BookWithSeller, ReviewWithBuyer } from '@/lib/types';
 import type { Book } from '@/data/types';
 import StarRating from '@/components/StarRating';
 import BookCard from '@/components/BookCard';
 import Spinner from '@/components/Spinner';
+import AvatarImage from '@/components/AvatarImage';
+import { useAuth } from '@/lib/auth';
 
 export default function SellerProfilePage() {
   const { id } = useParams<{ id: string }>();
   const [profile, setProfile] = useState<ProfileRow | null>(null);
-  const [books, setBooks] = useState<BookRow[]>([]);
+  const [books, setBooks] = useState<BookWithSeller[]>([]);
+  const { user } = useAuth();
   const [reviews, setReviews] = useState<ReviewWithBuyer[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -65,7 +68,7 @@ export default function SellerProfilePage() {
       {/* Header */}
       <div className="rounded-2xl bg-gradient-to-br from-emerald-50 to-sky-50 border border-gray-200 p-6 sm:p-8">
         <div className="flex flex-col sm:flex-row items-center sm:items-start gap-6">
-          <img src={seller.avatar} alt={seller.name} className="h-24 w-24 rounded-2xl object-cover shadow-md" />
+          <AvatarImage src={seller.avatar} fallbackSeed={seller.id} alt={seller.name} className="h-24 w-24 rounded-2xl shadow-md" />
           <div className="flex-1 text-center sm:text-left">
             <h1 className="text-2xl font-bold text-gray-900">{seller.name}</h1>
             <p className="mt-1 flex items-center justify-center sm:justify-start gap-1.5 text-gray-600">
@@ -82,9 +85,18 @@ export default function SellerProfilePage() {
             <p className="mt-3 max-w-xl text-sm text-gray-600">{seller.bio}</p>
           </div>
           <div className="flex flex-col gap-2">
-            <button className="flex items-center justify-center gap-2 rounded-xl bg-emerald-600 px-5 py-2.5 font-semibold text-white hover:bg-emerald-700 transition-colors">
-              <MessageCircle size={18} /> Message
-            </button>
+            {user && user.id === id ? (
+              <Link
+                to="/dashboard"
+                className="flex items-center justify-center gap-2 rounded-xl bg-emerald-600 px-5 py-2.5 font-semibold text-white hover:bg-emerald-700 transition-colors"
+              >
+                <Settings size={18} /> Edit Profile
+              </Link>
+            ) : (
+              <button className="flex items-center justify-center gap-2 rounded-xl bg-emerald-600 px-5 py-2.5 font-semibold text-white hover:bg-emerald-700 transition-colors">
+                <MessageCircle size={18} /> Message
+              </button>
+            )}
             <span className="text-xs text-gray-500 text-center">Member since {seller.joinedYear}</span>
           </div>
         </div>
@@ -134,7 +146,7 @@ export default function SellerProfilePage() {
               const review = {
                 id: r.id,
                 buyerName: r.buyer?.name ?? 'Anonymous',
-                buyerAvatar: r.buyer?.avatar ?? `https://i.pravatar.cc/100?u=${r.buyer_id}`,
+                buyerAvatar: r.buyer?.avatar ?? `https://api.dicebear.com/7.x/fun-emoji/svg?seed=${r.buyer_id}`,
                 rating: r.rating,
                 comment: r.comment ?? '',
                 date: r.created_at,

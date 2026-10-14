@@ -2,6 +2,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Home, Search, BookPlus, User, BarChart3, Leaf, Menu, X, LayoutDashboard, LogIn, LogOut, Bell } from 'lucide-react';
 import { useState } from 'react';
 import { useAuth } from '@/lib/auth';
+import AvatarImage from '@/components/AvatarImage';
 
 export default function Navbar() {
   const location = useLocation();
@@ -87,10 +88,11 @@ export default function Navbar() {
                   to={`/profile/${user.id}`}
                   className="flex items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-gray-100"
                 >
-                  <img
-                    src={profile?.avatar ?? `https://api.dicebear.com/7.x/adventurer/svg?seed=${user.id}`}
+                  <AvatarImage
+                    src={profile?.avatar}
+                    fallbackSeed={user.id}
                     alt="avatar"
-                    className="h-8 w-8 rounded-full object-cover bg-gray-100"
+                    className="h-8 w-8 rounded-full"
                   />
                   <span className="text-sm font-medium text-gray-700 max-w-[8rem] truncate">
                     {profile?.name ?? 'Profile'}
