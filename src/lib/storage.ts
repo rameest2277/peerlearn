@@ -28,11 +28,6 @@ export function validateImageFile(file: File): string | null {
  * Returns a File ready for upload.
  */
 export async function compressImage(file: File): Promise<File> {
-  // If already small enough, skip compression
-  if (file.size <= MAX_IMAGE_SIZE && file.type === 'image/jpeg') {
-    // Still resize if needed
-  }
-
   const img = await loadImage(file);
   let { width, height } = img;
 
@@ -162,11 +157,19 @@ export async function uploadAndSaveBookImages(
 /**
  * Deletes a book image from both storage and the book_images table.
  */
+/**
+ * Deletes a book image: removes the storage file first, then the DB row.
+ * This order prevents orphaned storage objects if the DB delete fails.
+ */
 export async function deleteBookImage(storagePath: string, imageId: string): Promise<void> {
+  const { error: storageErr } = await supabase.storage.from('book-images').remove([storagePath]);
+  if (storageErr) {
+    console.error('[storage] Failed to delete storage file:', storageErr.message);
+  }
+
   const { error: dbErr } = await supabase.from('book_images').delete().eq('id', imageId);
   if (dbErr) {
     console.error('[storage] Failed to delete image row:', dbErr.message);
     throw dbErr;
   }
-  await supabase.storage.from('book-images').remove([storagePath]);
 }

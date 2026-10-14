@@ -14,11 +14,14 @@ import type {
 
 // ---------- Books ----------
 
-export async function fetchBooks(): Promise<BookWithSeller[]> {
+const BOOKS_PAGE_SIZE = 24;
+
+export async function fetchBooks(page = 0): Promise<BookWithSeller[]> {
   const { data: books, error } = await supabase
     .from('books')
     .select('*')
-    .order('created_at', { ascending: false });
+    .order('created_at', { ascending: false })
+    .range(page * BOOKS_PAGE_SIZE, (page + 1) * BOOKS_PAGE_SIZE - 1);
   if (error) {
     console.error('[db] fetchBooks error:', error.message);
     throw error;
@@ -28,20 +31,26 @@ export async function fetchBooks(): Promise<BookWithSeller[]> {
   const ownerIds = Array.from(
     new Set(books.flatMap((b) => [b.current_owner_id, b.original_owner_id]))
   );
-  const { data: sellers } = await supabase
+  const { data: sellers, error: sellerErr } = await supabase
     .from('profiles')
     .select('*')
     .in('id', ownerIds);
+  if (sellerErr) {
+    console.error('[db] fetchBooks seller fetch error:', sellerErr.message);
+  }
 
   const sellerMap = new Map<string, ProfileRow>();
   (sellers ?? []).forEach((s) => sellerMap.set(s.id, s));
 
   const bookIds = books.map((b) => b.id);
-  const { data: imageRows } = await supabase
+  const { data: imageRows, error: imgErr } = await supabase
     .from('book_images')
     .select('*')
     .in('book_id', bookIds)
     .order('position', { ascending: true });
+  if (imgErr) {
+    console.error('[db] fetchBooks images fetch error:', imgErr.message);
+  }
 
   const imagesByBook = new Map<string, BookImageRow[]>();
   (imageRows ?? []).forEach((img) => {
@@ -94,11 +103,14 @@ export async function fetchBooksBySeller(sellerId: string): Promise<BookWithSell
   if (!books || books.length === 0) return [];
 
   const bookIds = books.map((b) => b.id);
-  const { data: imageRows } = await supabase
+  const { data: imageRows, error: imgErr } = await supabase
     .from('book_images')
     .select('*')
     .in('book_id', bookIds)
     .order('position', { ascending: true });
+  if (imgErr) {
+    console.error('[db] fetchBooksBySeller images error:', imgErr.message);
+  }
 
   const imagesByBook = new Map<string, BookImageRow[]>();
   (imageRows ?? []).forEach((img) => {
@@ -127,11 +139,14 @@ export async function fetchBooksByOriginalOwner(ownerId: string): Promise<BookWi
   if (!books || books.length === 0) return [];
 
   const bookIds = books.map((b) => b.id);
-  const { data: imageRows } = await supabase
+  const { data: imageRows, error: imgErr } = await supabase
     .from('book_images')
     .select('*')
     .in('book_id', bookIds)
     .order('position', { ascending: true });
+  if (imgErr) {
+    console.error('[db] fetchBooksByOriginalOwner images error:', imgErr.message);
+  }
 
   const imagesByBook = new Map<string, BookImageRow[]>();
   (imageRows ?? []).forEach((img) => {
@@ -202,14 +217,20 @@ export async function deleteBook(bookId: string): Promise<void> {
 
 export async function fetchProfile(id: string): Promise<ProfileRow | null> {
   const { data, error } = await supabase.from('profiles').select('*').eq('id', id).maybeSingle();
-  if (error) throw error;
+  if (error) {
+    console.error('[db] fetchProfile error:', error.message);
+    throw error;
+  }
   return data;
 }
 
 export async function fetchProfiles(ids: string[]): Promise<ProfileRow[]> {
   if (ids.length === 0) return [];
   const { data, error } = await supabase.from('profiles').select('*').in('id', ids);
-  if (error) throw error;
+  if (error) {
+    console.error('[db] fetchProfiles error:', error.message);
+    throw error;
+  }
   return data ?? [];
 }
 
@@ -218,7 +239,10 @@ export async function updateProfile(
   patch: Partial<Pick<ProfileRow, 'name' | 'college' | 'course_branch' | 'year_semester' | 'bio' | 'avatar'>>
 ): Promise<void> {
   const { error } = await supabase.from('profiles').update(patch).eq('id', id);
-  if (error) throw error;
+  if (error) {
+    console.error('[db] updateProfile error:', error.message);
+    throw error;
+  }
 }
 
 // ---------- Reviews ----------
@@ -229,11 +253,17 @@ export async function fetchReviewsBySeller(sellerId: string): Promise<ReviewWith
     .select('*')
     .eq('seller_id', sellerId)
     .order('created_at', { ascending: false });
-  if (error) throw error;
+  if (error) {
+    console.error('[db] fetchReviewsBySeller error:', error.message);
+    throw error;
+  }
   if (!reviews || reviews.length === 0) return [];
 
   const buyerIds = Array.from(new Set(reviews.map((r) => r.buyer_id)));
-  const { data: buyers } = await supabase.from('profiles').select('*').in('id', buyerIds);
+  const { data: buyers, error: buyerErr } = await supabase.from('profiles').select('*').in('id', buyerIds);
+  if (buyerErr) {
+    console.error('[db] fetchReviewsBySeller buyer fetch error:', buyerErr.message);
+  }
   const buyerMap = new Map<string, ProfileRow>();
   (buyers ?? []).forEach((b) => buyerMap.set(b.id, b));
 
@@ -255,7 +285,10 @@ export async function insertReview(input: {
     rating: input.rating,
     comment: input.comment ?? null,
   });
-  if (error) throw error;
+  if (error) {
+    console.error('[db] insertReview error:', error.message);
+    throw error;
+  }
 }
 
 // ---------- Transactions (book journey) ----------
@@ -266,25 +299,28 @@ export async function fetchTransactionsByBook(bookId: string): Promise<Transacti
     .select('*')
     .eq('book_id', bookId)
     .order('created_at', { ascending: true });
-  if (error) throw error;
+  if (error) {
+    console.error('[db] fetchTransactionsByBook error:', error.message);
+    throw error;
+  }
   if (!txns || txns.length === 0) return [];
 
   const ownerIds = Array.from(
     new Set(txns.flatMap((t) => [t.previous_owner_id, t.new_owner_id]))
   );
-  const { data: owners } = await supabase.from('profiles').select('*').in('id', ownerIds);
+  const [ownersResult, bookResult] = await Promise.all([
+    supabase.from('profiles').select('*').in('id', ownerIds),
+    supabase.from('books').select('*').eq('id', bookId).maybeSingle(),
+  ]);
+  if (ownersResult.error) {
+    console.error('[db] fetchTransactionsByBook owners error:', ownersResult.error.message);
+  }
   const ownerMap = new Map<string, ProfileRow>();
-  (owners ?? []).forEach((o) => ownerMap.set(o.id, o));
-
-  const { data: book } = await supabase
-    .from('books')
-    .select('*')
-    .eq('id', bookId)
-    .maybeSingle();
+  (ownersResult.data ?? []).forEach((o) => ownerMap.set(o.id, o));
 
   return txns.map((t) => ({
     ...t,
-    book: (book as BookRow) ?? null,
+    book: (bookResult.data as BookRow) ?? null,
     previous_owner: ownerMap.get(t.previous_owner_id) ?? null,
     new_owner: ownerMap.get(t.new_owner_id) ?? null,
   }));
@@ -296,20 +332,26 @@ export async function fetchTransactionsForUser(userId: string): Promise<Transact
     .select('*')
     .or(`previous_owner_id.eq.${userId},new_owner_id.eq.${userId}`)
     .order('created_at', { ascending: false });
-  if (error) throw error;
+  if (error) {
+    console.error('[db] fetchTransactionsForUser error:', error.message);
+    throw error;
+  }
   if (!txns || txns.length === 0) return [];
 
   const ownerIds = Array.from(
     new Set(txns.flatMap((t) => [t.previous_owner_id, t.new_owner_id]))
   );
-  const { data: owners } = await supabase.from('profiles').select('*').in('id', ownerIds);
-  const ownerMap = new Map<string, ProfileRow>();
-  (owners ?? []).forEach((o) => ownerMap.set(o.id, o));
+  const [ownersResult, booksResult] = await Promise.all([
+    supabase.from('profiles').select('*').in('id', ownerIds),
+    supabase.from('books').select('*').in('id', Array.from(new Set(txns.map((t) => t.book_id)))),
+  ]);
+  if (ownersResult.error) console.error('[db] fetchTransactionsForUser owners error:', ownersResult.error.message);
+  if (booksResult.error) console.error('[db] fetchTransactionsForUser books error:', booksResult.error.message);
 
-  const bookIds = Array.from(new Set(txns.map((t) => t.book_id)));
-  const { data: books } = await supabase.from('books').select('*').in('id', bookIds);
+  const ownerMap = new Map<string, ProfileRow>();
+  (ownersResult.data ?? []).forEach((o) => ownerMap.set(o.id, o));
   const bookMap = new Map<string, BookRow>();
-  (books ?? []).forEach((b) => bookMap.set(b.id, b));
+  (booksResult.data ?? []).forEach((b) => bookMap.set(b.id, b));
 
   return txns.map((t) => ({
     ...t,
@@ -335,7 +377,10 @@ export async function requestBook(input: {
     price: input.price ?? null,
     status: 'pending',
   });
-  if (error) throw error;
+  if (error) {
+    console.error('[db] requestBook error:', error.message);
+    throw error;
+  }
 }
 
 export async function updateTransactionStatus(
@@ -343,7 +388,10 @@ export async function updateTransactionStatus(
   status: 'completed' | 'cancelled'
 ): Promise<void> {
   const { error } = await supabase.from('transactions').update({ status }).eq('id', txnId);
-  if (error) throw error;
+  if (error) {
+    console.error('[db] updateTransactionStatus error:', error.message);
+    throw error;
+  }
 }
 
 // ---------- Impact (computed from real data) ----------
@@ -355,62 +403,63 @@ export async function fetchImpactStats(): Promise<{
   circulationRate: string;
   completedTransfers: number;
 }> {
+  // Query 1: total books count (head-only, no data transfer)
   const { count: booksListed, error: e1 } = await supabase
     .from('books')
     .select('*', { count: 'exact', head: true });
-  if (e1) throw e1;
+  if (e1) {
+    console.error('[db] fetchImpactStats books count error:', e1.message);
+    throw e1;
+  }
 
-  const { count: completedTransfers, error: e2 } = await supabase
+  // Query 2: all completed transaction data in one call (price + book_id for both money and circulation)
+  const { data: txns, error: e2 } = await supabase
     .from('transactions')
-    .select('*', { count: 'exact', head: true })
+    .select('price, book_id')
     .eq('status', 'completed');
-  if (e2) throw e2;
+  if (e2) {
+    console.error('[db] fetchImpactStats transactions error:', e2.message);
+    throw e2;
+  }
 
-  // money saved = sum of prices of completed transactions (approx savings vs new)
-  const { data: txns } = await supabase
-    .from('transactions')
-    .select('price')
-    .eq('status', 'completed');
-  const moneySaved = (txns ?? []).reduce((sum, t) => sum + Number(t.price ?? 0), 0);
+  const completed = txns ?? [];
+  const completedTransfers = completed.length;
+  const moneySaved = completed.reduce((sum, t) => sum + Number(t.price ?? 0), 0);
+  const co2Saved = completedTransfers * 2;
 
-  // ~2 kg CO2 per reused/transferred book
-  const co2Saved = (completedTransfers ?? 0) * 2;
-
-  // circulation rate: total completed transfers / distinct books transferred
-  const { data: distinctBooks } = await supabase
-    .from('transactions')
-    .select('book_id')
-    .eq('status', 'completed');
-  const distinctBookIds = new Set((distinctBooks ?? []).map((t) => t.book_id));
+  const distinctBookIds = new Set(completed.map((t) => t.book_id));
   const rate = distinctBookIds.size > 0
-    ? ((completedTransfers ?? 0) / distinctBookIds.size).toFixed(1)
+    ? (completedTransfers / distinctBookIds.size).toFixed(1)
     : '0';
-  const circulationRate = distinctBookIds.size > 1 ? `${rate}x` : `${rate}x`;
+  const circulationRate = `${rate}x`;
 
   return {
     booksListed: booksListed ?? 0,
     co2Saved,
     moneySaved,
     circulationRate,
-    completedTransfers: completedTransfers ?? 0,
+    completedTransfers,
   };
 }
 
 export async function fetchWeeklyActivity(): Promise<
   { week: string; booksListed: number; co2Saved: number; moneySaved: number }[]
 > {
-  // Group books created in last 8 weeks by week
-  const { data: books, error } = await supabase
-    .from('books')
-    .select('created_at')
-    .order('created_at', { ascending: true });
-  if (error) throw error;
+  const [booksResult, txnsResult] = await Promise.all([
+    supabase.from('books').select('created_at').order('created_at', { ascending: true }),
+    supabase.from('transactions').select('price, completed_at').eq('status', 'completed').order('completed_at', { ascending: true }),
+  ]);
 
-  const { data: txns } = await supabase
-    .from('transactions')
-    .select('price, completed_at')
-    .eq('status', 'completed')
-    .order('completed_at', { ascending: true });
+  if (booksResult.error) {
+    console.error('[db] fetchWeeklyActivity books error:', booksResult.error.message);
+    throw booksResult.error;
+  }
+  if (txnsResult.error) {
+    console.error('[db] fetchWeeklyActivity txns error:', txnsResult.error.message);
+  }
+
+  const books = booksResult.data ?? [];
+  const txns = txnsResult.data ?? [];
 
   const now = new Date();
   const weeks: { label: string; start: Date; end: Date }[] = [];
@@ -446,7 +495,10 @@ export async function fetchBookRequests(userId: string): Promise<BookRequestRow[
     .select('*')
     .eq('user_id', userId)
     .order('created_at', { ascending: false });
-  if (error) throw error;
+  if (error) {
+    console.error('[db] fetchBookRequests error:', error.message);
+    throw error;
+  }
   return data ?? [];
 }
 
@@ -474,7 +526,10 @@ export async function insertBookRequest(input: {
     })
     .select('*')
     .single();
-  if (error) throw error;
+  if (error) {
+    console.error('[db] insertBookRequest error:', error.message);
+    throw error;
+  }
   return data;
 }
 
@@ -483,12 +538,18 @@ export async function updateBookRequestStatus(
   status: 'active' | 'fulfilled' | 'cancelled' | 'notified'
 ): Promise<void> {
   const { error } = await supabase.from('book_requests').update({ status }).eq('id', requestId);
-  if (error) throw error;
+  if (error) {
+    console.error('[db] updateBookRequestStatus error:', error.message);
+    throw error;
+  }
 }
 
 export async function deleteBookRequest(requestId: string): Promise<void> {
   const { error } = await supabase.from('book_requests').delete().eq('id', requestId);
-  if (error) throw error;
+  if (error) {
+    console.error('[db] deleteBookRequest error:', error.message);
+    throw error;
+  }
 }
 
 // ---------- Match Notifications ----------
@@ -499,11 +560,17 @@ export async function fetchNotifications(userId: string): Promise<NotificationWi
     .select('*')
     .eq('user_id', userId)
     .order('created_at', { ascending: false });
-  if (error) throw error;
+  if (error) {
+    console.error('[db] fetchNotifications error:', error.message);
+    throw error;
+  }
   if (!notifs || notifs.length === 0) return [];
 
   const bookIds = Array.from(new Set(notifs.map((n) => n.book_id)));
-  const { data: books } = await supabase.from('books').select('*').in('id', bookIds);
+  const { data: books, error: bookErr } = await supabase.from('books').select('*').in('id', bookIds);
+  if (bookErr) {
+    console.error('[db] fetchNotifications books error:', bookErr.message);
+  }
   const bookMap = new Map<string, BookRow>();
   (books ?? []).forEach((b) => bookMap.set(b.id, b));
 
@@ -518,7 +585,10 @@ export async function fetchContactInfo(userId: string): Promise<UserContactInfoR
     .select('*')
     .eq('user_id', userId)
     .maybeSingle();
-  if (error) throw error;
+  if (error) {
+    console.error('[db] fetchContactInfo error:', error.message);
+    throw error;
+  }
   return data;
 }
 
@@ -530,29 +600,47 @@ export async function updateContactInfo(
     .from('user_contact_info')
     .upsert({ user_id: userId, ...patch, updated_at: new Date().toISOString() })
     .eq('user_id', userId);
-  if (error) throw error;
+  if (error) {
+    console.error('[db] updateContactInfo error:', error.message);
+    throw error;
+  }
 }
 
 // ---------- AI Match Trigger ----------
 
 export async function triggerMatchNotify(bookId: string): Promise<{ matches: number; error: string | null }> {
   const apiUrl = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/match-notify`;
-  try {
-    const response = await fetch(apiUrl, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${import.meta.env.VITE_SUPABASE_ANON_KEY}`,
-      },
-      body: JSON.stringify({ book_id: bookId }),
-    });
-    if (!response.ok) {
-      const body = await response.json().catch(() => ({}));
-      return { matches: 0, error: body.error ?? `Request failed (${response.status})` };
+  const maxRetries = 2;
+  let lastError: string | null = null;
+
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    try {
+      const response = await fetch(apiUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${import.meta.env.VITE_SUPABASE_ANON_KEY}`,
+        },
+        body: JSON.stringify({ book_id: bookId }),
+      });
+
+      if (response.status >= 500 && attempt < maxRetries) {
+        lastError = `Server error (${response.status}), retrying…`;
+        continue;
+      }
+
+      if (!response.ok) {
+        const body = await response.json().catch(() => ({}));
+        return { matches: 0, error: body.error ?? `Request failed (${response.status})` };
+      }
+
+      const data = await response.json();
+      return { matches: data.matches ?? 0, error: null };
+    } catch (err) {
+      lastError = err instanceof Error ? err.message : 'Network error';
+      if (attempt < maxRetries) continue;
     }
-    const data = await response.json();
-    return { matches: data.matches ?? 0, error: null };
-  } catch (err) {
-    return { matches: 0, error: err instanceof Error ? err.message : 'Network error' };
   }
+
+  return { matches: 0, error: lastError ?? 'Request failed after retries' };
 }

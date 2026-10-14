@@ -263,20 +263,27 @@ Deno.serve(async (req: Request) => {
     let webhookSentCount = 0;
     let notificationsInserted = 0;
 
+    // Batch-fetch all buyer profiles for wanted matches (avoids N+1 queries)
+    const wantedUserIds = new Set(wantedMatches.map((m) => m.user_id));
+    const { data: buyerProfiles } = await supabase
+      .from("profiles")
+      .select("id, name, college")
+      .in("id", Array.from(wantedUserIds));
+    const buyerMap = new Map<string, ProfileRow>();
+    (buyerProfiles ?? []).forEach((p) => buyerMap.set(p.id, p));
+
     // 5. Process Wanted Books matches — update status, send n8n webhook, create in-app notification
     for (const match of wantedMatches) {
-      // Fetch buyer profile for name
-      const { data: buyerProfile } = await supabase
-        .from("profiles")
-        .select("id, name, college")
-        .eq("id", match.user_id)
-        .maybeSingle() as { data: ProfileRow | null };
+      const buyerProfile = buyerMap.get(match.user_id);
 
       // Update request status to 'notified' and set notified_at
-      await supabase
+      const { error: updateErr } = await supabase
         .from("book_requests")
         .update({ status: "notified", notified_at: new Date().toISOString() })
         .eq("id", match.id);
+      if (updateErr) {
+        console.error(`[match-notify] Failed to update request ${match.id}:`, updateErr.message);
+      }
 
       // Send n8n webhook for WhatsApp
       let whatsappStatus = "skipped";
@@ -298,6 +305,7 @@ Deno.serve(async (req: Request) => {
           webhookSentCount++;
         } else {
           whatsappStatus = "failed";
+          console.error(`[match-notify] Webhook failed for user ${match.user_id}:`, webhookResult.error);
         }
       }
 
@@ -314,28 +322,21 @@ Deno.serve(async (req: Request) => {
           whatsapp_status: whatsappStatus,
         }, { onConflict: "book_id,user_id" });
 
-      if (!insertErr) notificationsInserted++;
+      if (insertErr) {
+        console.error(`[match-notify] Failed to insert notification for user ${match.user_id}:`, insertErr.message);
+      } else {
+        notificationsInserted++;
+      }
     }
 
     // 6. Process AI matches — create in-app notifications for score-based matches
     // (only for requests that weren't already matched as wanted books)
-    const wantedUserIds = new Set(wantedMatches.map((m) => m.user_id));
     for (const match of aiMatchResults) {
       if (wantedUserIds.has(match.request.user_id)) continue; // already notified
 
-      // Check for existing notification (deduplication)
-      const { data: existing } = await supabase
-        .from("match_notifications")
-        .select("id")
-        .eq("book_id", book_id)
-        .eq("user_id", match.request.user_id)
-        .maybeSingle();
-
-      if (existing) continue;
-
       const { error: insertErr } = await supabase
         .from("match_notifications")
-        .insert({
+        .upsert({
           book_id: book_id,
           user_id: match.request.user_id,
           book_request_id: match.request.id,
@@ -343,9 +344,13 @@ Deno.serve(async (req: Request) => {
           match_reason: match.reason,
           message_body: `A book matching your request is now available: ${bookRow.title}`,
           whatsapp_status: "skipped",
-        });
+        }, { onConflict: "book_id,user_id" });
 
-      if (!insertErr) notificationsInserted++;
+      if (insertErr) {
+        console.error(`[match-notify] Failed to insert AI notification for user ${match.request.user_id}:`, insertErr.message);
+      } else {
+        notificationsInserted++;
+      }
     }
 
     return new Response(
