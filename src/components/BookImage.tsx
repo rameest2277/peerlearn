@@ -39,7 +39,7 @@ export default function BookImage({
         loading="lazy"
         onLoad={() => setLoaded(true)}
         onError={() => { setErrored(true); setLoaded(true); }}
-        className={`object-contain object-center ${!loaded ? 'opacity-0' : 'opacity-100'} transition-opacity duration-200 ${imgClassName}`}
+        className={`object-contain object-center max-w-full max-h-full w-auto h-auto ${imgClassName} ${!loaded ? 'opacity-0' : 'opacity-100'} transition-opacity duration-200`}
       />
     </div>
   );
