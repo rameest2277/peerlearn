@@ -64,6 +64,7 @@ export interface BookImageRow {
   image_url: string;
   storage_path: string;
   position: number;
+  label: string | null;
   created_at: string;
 }
 
@@ -151,14 +152,20 @@ export function reviewRowToReview(r: ReviewWithBuyer): Review {
 
 export function bookRowToBook(b: BookWithSeller): Book {
   let images: string[];
+  let imageLabels: string[];
   if (b.book_images && b.book_images.length > 0) {
-    images = b.book_images.sort((a, c) => a.position - c.position).map((img) => img.image_url);
+    const sorted = b.book_images.sort((a, c) => a.position - c.position);
+    images = sorted.map((img) => img.image_url);
+    imageLabels = sorted.map((img) => img.label ?? '');
   } else if (b.images?.length) {
     images = b.images;
+    imageLabels = b.images.map(() => '');
   } else if (b.isbn) {
     images = [`https://covers.openlibrary.org/b/isbn/${b.isbn}-L.jpg`];
+    imageLabels = ['front_cover'];
   } else {
-    images = [DEFAULT_BOOK_IMAGE];
+    images = [];
+    imageLabels = [];
   }
   return {
     id: b.id,
@@ -169,6 +176,7 @@ export function bookRowToBook(b: BookWithSeller): Book {
     condition: b.condition,
     sellerId: b.current_owner_id,
     images,
+    imageLabels,
     description: b.description ?? '',
     distanceKm: Number(b.distance_km) || 0,
     listedDate: b.created_at,

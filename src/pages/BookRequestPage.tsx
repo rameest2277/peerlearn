@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { BookPlus, Trash2, CheckCircle2, Bell, XCircle, Clock, Sparkles, Search, BellRing } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
-import { DEFAULT_BOOK_IMAGE } from '@/lib/storage';
+import BookImage from '@/components/BookImage';
 import {
   fetchBookRequests,
   insertBookRequest,
@@ -336,7 +336,7 @@ export default function BookRequestPage() {
             {notifications.map((n) => (
               <div key={n.id} className="rounded-2xl bg-white border border-gray-200 p-5 shadow-sm">
                 <div className="flex items-start gap-4">
-                  <img src={n.book?.images?.[0] || DEFAULT_BOOK_IMAGE} alt={n.book?.title ?? 'Book'} className="h-16 w-16 rounded-lg object-cover shrink-0" />
+                  <BookImage src={n.book?.images?.[0] || null} alt={n.book?.title ?? 'Book'} className="h-16 w-16 rounded-lg shrink-0" imgClassName="p-1" />
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2">
                       <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-semibold text-emerald-700">

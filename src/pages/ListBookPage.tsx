@@ -1,23 +1,37 @@
 import { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
-import { Upload, X, CheckCircle2, ImagePlus, BookOpen, AlertCircle } from 'lucide-react';
+import { Upload, X, CheckCircle2, BookOpen, AlertCircle, BookOpenCheck, BookCopy, ListOrdered } from 'lucide-react';
 import StarRating from '@/components/StarRating';
 import { useAuth } from '@/lib/auth';
 import { insertBook, deleteBook, triggerMatchNotify } from '@/lib/db';
-import { supabase } from '@/lib/supabase';
 import {
   compressImage,
   validateImageFile,
   uploadAndSaveBookImages,
-  MAX_IMAGES,
   MAX_IMAGE_SIZE,
   ACCEPTED_TYPES,
 } from '@/lib/storage';
+
+type PhotoSlot = 'front' | 'back' | 'index';
 
 interface PhotoEntry {
   file: File;
   preview: string;
 }
+
+const PHOTO_FIELDS: { key: PhotoSlot; label: string; icon: typeof BookOpenCheck; hint: string }[] = [
+  { key: 'front', label: 'Front Cover Photo', icon: BookOpenCheck, hint: 'A clear photo of the book\'s front cover' },
+  { key: 'back', label: 'Back Cover Photo', icon: BookCopy, hint: 'A clear photo of the book\'s back cover' },
+  { key: 'index', label: 'Book Index / Table of Contents', icon: ListOrdered, hint: 'A photo of the index or table of contents page' },
+];
+
+const PHOTO_LABELS: Record<PhotoSlot, string> = {
+  front: 'front_cover',
+  back: 'back_cover',
+  index: 'index',
+};
+
+const PHOTO_ORDER: PhotoSlot[] = ['front', 'back', 'index'];
 
 export default function ListBookPage() {
   const navigate = useNavigate();
@@ -34,8 +48,11 @@ export default function ListBookPage() {
     description: '',
     isFree: false,
   });
-  const [photos, setPhotos] = useState<PhotoEntry[]>([]);
-  const [isbnPreview, setIsbnPreview] = useState<string | null>(null);
+  const [photos, setPhotos] = useState<Record<PhotoSlot, PhotoEntry | null>>({
+    front: null,
+    back: null,
+    index: null,
+  });
   const [submitted, setSubmitted] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -43,34 +60,24 @@ export default function ListBookPage() {
   const update = (key: keyof typeof form, value: string | number | boolean) =>
     setForm((f) => ({ ...f, [key]: value }));
 
-  const handleIsbnChange = (value: string) => {
-    update('isbn', value);
-    const trimmed = value.trim();
-    if (trimmed.length >= 10) {
-      setIsbnPreview(`https://covers.openlibrary.org/b/isbn/${trimmed}-L.jpg`);
-    } else {
-      setIsbnPreview(null);
+  const handleFileForSlot = (slot: PhotoSlot, files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    const file = files[0];
+    const validationError = validateImageFile(file);
+    if (validationError) {
+      setErrors((e) => ({ ...e, [slot]: validationError }));
+      return;
     }
+    const preview = URL.createObjectURL(file);
+    setPhotos((p) => ({ ...p, [slot]: { file, preview } }));
+    setErrors((e) => ({ ...e, [slot]: '' }));
   };
 
-  const handleFiles = (files: FileList | null) => {
-    if (!files) return;
-    const next = [...photos];
-    for (const file of Array.from(files)) {
-      if (next.length >= MAX_IMAGES) break;
-      const validationError = validateImageFile(file);
-      if (validationError) {
-        setErrors((e) => ({ ...e, photos: validationError }));
-        continue;
-      }
-      next.push({ file, preview: URL.createObjectURL(file) });
-    }
-    setPhotos(next);
-    setErrors((e) => ({ ...e, photos: '' }));
+  const removePhoto = (slot: PhotoSlot) => {
+    setPhotos((p) => ({ ...p, [slot]: null }));
   };
 
-  const removePhoto = (idx: number) =>
-    setPhotos((p) => p.filter((_, i) => i !== idx));
+  const allPhotosReady = photos.front && photos.back && photos.index;
 
   const validate = () => {
     const e: Record<string, string> = {};
@@ -78,7 +85,9 @@ export default function ListBookPage() {
     if (!form.courseCode.trim()) e.courseCode = 'Course code is required';
     if (!form.author.trim()) e.author = 'Author is required';
     if (!form.isFree && (!form.price.trim() || Number(form.price) <= 0)) e.price = 'Enter a valid price';
-    if (photos.length < 1 && !form.isbn.trim()) e.photos = 'Add at least 1 photo or enter an ISBN for auto-cover';
+    if (!photos.front) e.front = 'Please upload the front cover photo.';
+    if (!photos.back) e.back = 'Please upload the back cover photo.';
+    if (!photos.index) e.index = 'Please upload the book index photo.';
     setErrors(e);
     return Object.keys(e).length === 0;
   };
@@ -114,31 +123,28 @@ export default function ListBookPage() {
       if (!book) throw new Error('Failed to create book listing.');
       createdBookId = book.id;
 
-      // 2. Compress all images client-side
-      const compressedFiles: File[] = [];
-      for (const photo of photos) {
-        try {
-          const compressed = await compressImage(photo.file);
-          compressedFiles.push(compressed);
-        } catch {
-          compressedFiles.push(photo.file);
+      // 2. Compress all three images
+      const orderedPhotos: { slot: PhotoSlot; file: File }[] = [];
+      for (const slot of PHOTO_ORDER) {
+        const p = photos[slot];
+        if (p) {
+          try {
+            const compressed = await compressImage(p.file);
+            orderedPhotos.push({ slot, file: compressed });
+          } catch {
+            orderedPhotos.push({ slot, file: p.file });
+          }
         }
       }
 
-      // 3. Upload to storage + insert book_images rows (if user uploaded photos)
-      if (compressedFiles.length > 0) {
-        await uploadAndSaveBookImages(compressedFiles, user.id, book.id);
-      } else if (form.isbn.trim()) {
-        // No user photos but ISBN provided — set the ISBN cover as the image
-        const coverUrl = `https://covers.openlibrary.org/b/isbn/${form.isbn.trim()}-L.jpg`;
-        const { error: imgErr } = await supabase
-          .from('books')
-          .update({ images: [coverUrl] })
-          .eq('id', book.id);
-        if (imgErr) {
-          console.error('[ListBook] Failed to set ISBN cover:', imgErr.message);
-        }
+      if (orderedPhotos.length !== 3) {
+        throw new Error('All three photos are required. Please upload front cover, back cover, and index photos.');
       }
+
+      // 3. Upload to storage + insert book_images rows with labels
+      const files = orderedPhotos.map((p) => p.file);
+      const labels = orderedPhotos.map((p) => PHOTO_LABELS[p.slot]);
+      await uploadAndSaveBookImages(files, user.id, book.id, labels);
 
       // 4. Trigger AI match notification for wanted books
       triggerMatchNotify(book.id).catch(() => {});
@@ -182,7 +188,7 @@ export default function ListBookPage() {
             onClick={() => {
               setSubmitted(false);
               setForm({ title: '', courseCode: '', author: '', subject: '', edition: '', isbn: '', price: '', condition: 4, description: '', isFree: false });
-              setPhotos([]);
+              setPhotos({ front: null, back: null, index: null });
             }}
             className="rounded-xl bg-gray-100 px-5 py-2.5 font-semibold text-gray-700 hover:bg-gray-200"
           >
@@ -210,7 +216,7 @@ export default function ListBookPage() {
   return (
     <div className="max-w-3xl mx-auto px-4 sm:px-6 py-8">
       <h1 className="text-2xl font-bold text-gray-900">List a book</h1>
-      <p className="mt-1 text-gray-500">Fill in the details and upload up to 5 clear photos.</p>
+      <p className="mt-1 text-gray-500">Fill in the details and upload the three required photos.</p>
 
       <form onSubmit={handleSubmit} className="mt-6 space-y-6">
         <div className="rounded-2xl bg-white border border-gray-200 p-6 space-y-5">
@@ -272,24 +278,10 @@ export default function ListBookPage() {
               <label className="text-sm font-medium text-gray-700">ISBN (optional)</label>
               <input
                 value={form.isbn}
-                onChange={(e) => handleIsbnChange(e.target.value)}
+                onChange={(e) => update('isbn', e.target.value)}
                 placeholder="e.g. 9780262033848"
                 className="mt-1.5 w-full rounded-xl border border-gray-200 px-4 py-2.5 focus:outline-none focus:border-emerald-400"
               />
-              {isbnPreview && (
-                <div className="mt-2 flex items-center gap-3 rounded-xl border border-emerald-100 bg-emerald-50/50 p-3">
-                  <img
-                    src={isbnPreview}
-                    alt="Book cover preview"
-                    onError={() => setIsbnPreview(null)}
-                    className="h-16 w-12 rounded object-cover shadow-sm"
-                  />
-                  <div>
-                    <p className="text-xs font-medium text-emerald-700">Real cover found</p>
-                    <p className="text-xs text-gray-500">If you skip uploading photos, this cover will be used automatically.</p>
-                  </div>
-                </div>
-              )}
             </div>
           </div>
 
@@ -347,54 +339,68 @@ export default function ListBookPage() {
           </div>
         </div>
 
-        {/* Photos */}
+        {/* Three mandatory photo uploads */}
         <div className="rounded-2xl bg-white border border-gray-200 p-6">
-          <div className="flex items-center justify-between">
-            <label className="text-sm font-medium text-gray-700">Upload photos</label>
-            <span className="text-xs text-gray-400">{photos.length}/{MAX_IMAGES} added</span>
+          <div className="flex items-center justify-between mb-4">
+            <label className="text-sm font-semibold text-gray-900">Required photos</label>
+            <span className="text-xs text-gray-400">
+              {allPhotosReady ? 'All 3 photos uploaded' : `${PHOTO_ORDER.filter((s) => photos[s]).length} of 3 uploaded`}
+            </span>
           </div>
-          <div className="mt-3 grid grid-cols-3 sm:grid-cols-5 gap-3">
-            {Array.from({ length: MAX_IMAGES }).map((_, slot) => {
-              const photo = photos[slot];
+
+          <div className="space-y-4">
+            {PHOTO_FIELDS.map(({ key, label, icon: Icon, hint }) => {
+              const photo = photos[key];
+              const err = errors[key];
               return (
-                <div key={slot} className="relative aspect-square">
-                  {photo ? (
-                    <>
-                      <img src={photo.preview} alt={`upload ${slot}`} className="h-full w-full rounded-xl object-cover" />
-                      <button
-                        type="button"
-                        onClick={() => removePhoto(slot)}
-                        className="absolute top-1 right-1 rounded-full bg-white/90 p-1 shadow hover:bg-white"
-                      >
-                        <X size={14} className="text-gray-700" />
-                      </button>
-                    </>
-                  ) : (
-                    <label className="flex h-full w-full cursor-pointer items-center justify-center rounded-xl border-2 border-dashed border-gray-300 hover:border-emerald-400 hover:bg-emerald-50/50 transition-colors">
-                      <input
-                        type="file"
-                        accept={ACCEPTED_TYPES.join(',')}
-                        className="hidden"
-                        onChange={(e) => handleFiles(e.target.files)}
-                      />
-                      {slot === 0 && photos.length === 0 ? (
-                        <div className="text-center text-gray-400">
-                          <ImagePlus size={24} className="mx-auto" />
-                          <span className="mt-1 block text-xs">Add photo</span>
-                        </div>
+                <div key={key}>
+                  <div className="flex items-center gap-2 mb-2">
+                    <Icon size={18} className="text-emerald-600" />
+                    <label className="text-sm font-medium text-gray-700">{label} <span className="text-red-500">*</span></label>
+                  </div>
+                  <p className="text-xs text-gray-400 mb-2">{hint}</p>
+                  <div className="flex items-start gap-4">
+                    {photo ? (
+                      <div className="relative h-32 w-24 shrink-0">
+                        <img src={photo.preview} alt={label} className="h-full w-full rounded-xl object-cover border border-gray-200" />
+                        <button
+                          type="button"
+                          onClick={() => removePhoto(key)}
+                          className="absolute -top-2 -right-2 rounded-full bg-white p-1 shadow-md hover:bg-gray-50"
+                        >
+                          <X size={14} className="text-gray-700" />
+                        </button>
+                      </div>
+                    ) : (
+                      <label className="flex h-32 w-24 cursor-pointer items-center justify-center rounded-xl border-2 border-dashed border-gray-300 hover:border-emerald-400 hover:bg-emerald-50/50 transition-colors">
+                        <input
+                          type="file"
+                          accept={ACCEPTED_TYPES.join(',')}
+                          className="hidden"
+                          onChange={(e) => handleFileForSlot(key, e.target.files)}
+                        />
+                        <Upload size={22} className="text-gray-400" />
+                      </label>
+                    )}
+                    <div className="flex-1 pt-1">
+                      {photo ? (
+                        <p className="text-xs text-emerald-600 flex items-center gap-1">
+                          <CheckCircle2 size={14} /> Uploaded — click the X to replace
+                        </p>
                       ) : (
-                        <Upload size={20} className="text-gray-400" />
+                        <p className="text-xs text-gray-400">Click the upload area to select a photo</p>
                       )}
-                    </label>
-                  )}
+                      {err && <p className="mt-1 text-xs text-red-500">{err}</p>}
+                    </div>
+                  </div>
                 </div>
               );
             })}
           </div>
-          {errors.photos && <p className="mt-2 text-xs text-red-500">{errors.photos}</p>}
-          <p className="mt-2 text-xs text-gray-400">
+
+          <p className="mt-4 text-xs text-gray-400">
             JPG, PNG, or WebP. Max {Math.round(MAX_IMAGE_SIZE / 1024 / 1024)} MB per image. Images are automatically compressed.
-            {form.isbn.trim() && ' Or skip photos and use the ISBN auto-cover.'}
+            All three photos are required to publish a listing.
           </p>
         </div>
 
@@ -407,10 +413,10 @@ export default function ListBookPage() {
 
         <button
           type="submit"
-          disabled={submitting}
-          className="w-full rounded-xl bg-emerald-600 px-5 py-3.5 font-semibold text-white hover:bg-emerald-700 transition-colors disabled:opacity-60"
+          disabled={submitting || !allPhotosReady}
+          className="w-full rounded-xl bg-emerald-600 px-5 py-3.5 font-semibold text-white hover:bg-emerald-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
         >
-          {submitting ? 'Publishing…' : 'Publish listing'}
+          {submitting ? 'Publishing…' : !allPhotosReady ? 'Upload all 3 photos to publish' : 'Publish listing'}
         </button>
       </form>
     </div>

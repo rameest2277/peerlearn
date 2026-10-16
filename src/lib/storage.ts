@@ -1,8 +1,28 @@
 import { supabase } from './supabase';
 import type { BookImageRow } from './types';
 
-export const DEFAULT_BOOK_IMAGE =
-  'https://images.pexels.com/photos/256541/pexels-photo-256541.jpeg?auto=compress&cs=tinysrgb&h=650&w=940';
+/**
+ * A neutral SVG data-URI placeholder shown when a book has no uploaded photos
+ * and no ISBN-based cover. Shows "Book cover unavailable" — never a misleading
+ * stock photo.
+ */
+export const BOOK_COVER_PLACEHOLDER =
+  'data:image/svg+xml,' + encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="520" viewBox="0 0 400 520">' +
+    '<rect width="400" height="520" fill="#f3f4f6"/>' +
+    '<g fill="#9ca3af">' +
+    '<rect x="140" y="170" width="120" height="150" rx="8" fill="#e5e7eb" stroke="#d1d5db" stroke-width="2"/>' +
+    '<rect x="150" y="185" width="100" height="8" rx="4" fill="#d1d5db"/>' +
+    '<rect x="150" y="205" width="80" height="6" rx="3" fill="#d6dce5"/>' +
+    '<rect x="155" y="230" width="90" height="4" rx="2" fill="#e5e7eb"/>' +
+    '<rect x="155" y="245" width="70" height="4" rx="2" fill="#e5e7eb"/>' +
+    '<rect x="155" y="260" width="80" height="4" rx="2" fill="#e5e7eb"/>' +
+    '</g>' +
+    '<text x="200" y="380" font-family="system-ui,sans-serif" font-size="16" fill="#9ca3af" text-anchor="middle">Book cover unavailable</text>' +
+    '</svg>'
+  );
+
+export const DEFAULT_BOOK_IMAGE = BOOK_COVER_PLACEHOLDER;
 
 export const MAX_IMAGE_SIZE = 5 * 1024 * 1024; // 5 MB
 export const MAX_IMAGES = 5;
@@ -108,11 +128,13 @@ export async function uploadBookImage(
 /**
  * Uploads multiple images, inserts book_images rows, and returns them.
  * If any upload fails, cleans up successfully uploaded files from storage.
+ * Each file gets a label: 'front_cover', 'back_cover', or 'index'.
  */
 export async function uploadAndSaveBookImages(
   files: File[],
   userId: string,
-  bookId: string
+  bookId: string,
+  labels?: string[]
 ): Promise<BookImageRow[]> {
   const uploaded: { url: string; storagePath: string }[] = [];
 
@@ -129,12 +151,13 @@ export async function uploadAndSaveBookImages(
     throw new Error('All image uploads failed. Please check your connection and try again.');
   }
 
-  // Insert book_images rows
+  // Insert book_images rows with labels
   const rows = uploaded.map((u, i) => ({
     book_id: bookId,
     image_url: u.url,
     storage_path: u.storagePath,
     position: i,
+    label: labels?.[i] ?? null,
   }));
 
   const { data, error } = await supabase

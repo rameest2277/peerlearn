@@ -1,12 +1,13 @@
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { useEffect, useState } from 'react';
-import { ArrowLeft, MapPin, MessageCircle, Clock, BookOpen, CheckCircle2, ChevronLeft, ChevronRight, History, ArrowRight, Gift, RefreshCw } from 'lucide-react';
+import { ArrowLeft, MapPin, MessageCircle, Clock, BookOpen, CheckCircle2, ChevronLeft, ChevronRight, History, ArrowRight, Gift, RefreshCw, X, BookOpenCheck, BookCopy, ListOrdered } from 'lucide-react';
 import { fetchBookById, fetchBooksBySeller, fetchTransactionsByBook, requestBook } from '@/lib/db';
 import { profileToSeller, bookRowToBook } from '@/lib/types';
-import type { BookWithSeller, TransactionWithDetails } from '@/lib/types';
+import type { BookWithSeller, TransactionWithDetails, BookImageRow } from '@/lib/types';
 import type { Book } from '@/data/types';
 import { useAuth } from '@/lib/auth';
-import { DEFAULT_BOOK_IMAGE } from '@/lib/storage';
+import { BOOK_COVER_PLACEHOLDER } from '@/lib/storage';
+import BookImage from '@/components/BookImage';
 import StarRating from '@/components/StarRating';
 import BookCard from '@/components/BookCard';
 import Spinner from '@/components/Spinner';
@@ -22,6 +23,17 @@ const txnTypeIcon: Record<string, typeof ArrowRight> = {
   exchange: RefreshCw,
 };
 
+const labelConfig: Record<string, { text: string; icon: typeof BookOpenCheck }> = {
+  front_cover: { text: 'Front Cover', icon: BookOpenCheck },
+  back_cover: { text: 'Back Cover', icon: BookCopy },
+  index: { text: 'Index / Contents', icon: ListOrdered },
+};
+
+interface GalleryImage {
+  url: string;
+  label: string;
+}
+
 export default function BookDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
@@ -34,6 +46,7 @@ export default function BookDetailPage() {
   const [requestError, setRequestError] = useState<string | null>(null);
   const [journey, setJourney] = useState<TransactionWithDetails[]>([]);
   const [sellerBooks, setSellerBooks] = useState<Book[]>([]);
+  const [lightboxOpen, setLightboxOpen] = useState(false);
 
   useEffect(() => {
     if (!id) return;
@@ -103,6 +116,33 @@ export default function BookDetailPage() {
   const isOwner = user?.id === bookRow.current_owner_id;
   const mapPin = { x: 50 + (Number(bookRow.distance_km) % 20) - 10, y: 50 - (Number(bookRow.distance_km) % 15) + 5 };
 
+  // Build gallery images from book_images (with labels) or fall back to legacy images array
+  const galleryImages: GalleryImage[] = (() => {
+    if (bookRow.book_images && bookRow.book_images.length > 0) {
+      const sorted = [...bookRow.book_images].sort((a, b) => a.position - b.position);
+      return sorted.map((img: BookImageRow) => ({
+        url: img.image_url,
+        label: img.label ?? '',
+      }));
+    }
+    if (bookRow.images?.length) {
+      return bookRow.images.map((url) => ({ url, label: '' }));
+    }
+    if (bookRow.isbn) {
+      return [{ url: `https://covers.openlibrary.org/b/isbn/${bookRow.isbn}-L.jpg`, label: 'front_cover' }];
+    }
+    return [{ url: '', label: '' }];
+  })();
+
+  const currentImg = galleryImages[activeImg] ?? galleryImages[0] ?? { url: '', label: '' };
+  const currentLabel = currentImg ? labelConfig[currentImg.label] : null;
+
+  // Navigate lightbox
+  const navLightbox = (dir: number) => {
+    setLightboxOpen(true);
+    setActiveImg((i) => (i + dir + galleryImages.length) % galleryImages.length);
+  };
+
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8">
       <button
@@ -115,23 +155,36 @@ export default function BookDetailPage() {
       <div className="grid lg:grid-cols-2 gap-8">
         {/* Image gallery */}
         <div>
-          <div className="relative aspect-[4/3] rounded-2xl overflow-hidden bg-gray-100 border border-gray-200">
-            <img
-              src={mainImgSrc ?? bookRow.images[activeImg] ?? bookRow.images[0] ?? DEFAULT_BOOK_IMAGE}
+          <div
+            className="relative aspect-[4/3] rounded-2xl overflow-hidden bg-gray-50 border border-gray-200 cursor-pointer group"
+            onClick={() => setLightboxOpen(true)}
+          >
+            <BookImage
+              src={mainImgSrc ?? currentImg?.url ?? null}
               alt={bookRow.title}
-              onError={() => setMainImgSrc(DEFAULT_BOOK_IMAGE)}
-              className="h-full w-full object-cover"
+              className="h-full w-full"
+              imgClassName="p-4"
+              placeholder={BOOK_COVER_PLACEHOLDER}
             />
-            {bookRow.images.length > 1 && (
+            {currentLabel && (
+              <div className="absolute bottom-3 left-3 flex items-center gap-1.5 rounded-lg bg-white/90 px-3 py-1.5 text-xs font-medium text-gray-700 shadow backdrop-blur">
+                <currentLabel.icon size={14} className="text-emerald-600" />
+                {currentLabel.text}
+              </div>
+            )}
+            <div className="absolute top-3 right-3 rounded-lg bg-white/80 px-2.5 py-1 text-xs text-gray-600 opacity-0 group-hover:opacity-100 transition-opacity">
+              Click to enlarge
+            </div>
+            {galleryImages.length > 1 && (
               <>
                 <button
-                  onClick={() => setActiveImg((i) => (i - 1 + bookRow.images.length) % bookRow.images.length)}
+                  onClick={(e) => { e.stopPropagation(); setActiveImg((i) => (i - 1 + galleryImages.length) % galleryImages.length); }}
                   className="absolute left-3 top-1/2 -translate-y-1/2 rounded-full bg-white/80 p-2 hover:bg-white shadow"
                 >
                   <ChevronLeft size={18} />
                 </button>
                 <button
-                  onClick={() => setActiveImg((i) => (i + 1) % bookRow.images.length)}
+                  onClick={(e) => { e.stopPropagation(); setActiveImg((i) => (i + 1) % galleryImages.length); }}
                   className="absolute right-3 top-1/2 -translate-y-1/2 rounded-full bg-white/80 p-2 hover:bg-white shadow"
                 >
                   <ChevronRight size={18} />
@@ -139,19 +192,32 @@ export default function BookDetailPage() {
               </>
             )}
           </div>
-          {bookRow.images.length > 1 && (
-            <div className="mt-3 flex gap-3">
-              {bookRow.images.map((src, i) => (
-                <button
-                  key={i}
-                  onClick={() => setActiveImg(i)}
-                  className={`h-20 w-24 overflow-hidden rounded-lg border-2 ${
-                    i === activeImg ? 'border-emerald-500' : 'border-transparent opacity-70 hover:opacity-100'
-                  }`}
-                >
-                  <img src={src || DEFAULT_BOOK_IMAGE} alt={`thumb ${i}`} className="h-full w-full object-cover" />
-                </button>
-              ))}
+          {galleryImages.length > 1 && (
+            <div className="mt-3 flex gap-3 flex-wrap">
+              {galleryImages.map((img, i) => {
+                const lc = labelConfig[img.label];
+                return (
+                  <button
+                    key={i}
+                    onClick={() => { setActiveImg(i); setMainImgSrc(null); }}
+                    className={`relative h-20 w-24 overflow-hidden rounded-lg border-2 transition-all ${
+                      i === activeImg ? 'border-emerald-500' : 'border-transparent opacity-70 hover:opacity-100'
+                    }`}
+                  >
+                    <BookImage
+                      src={img.url}
+                      alt={lc?.text ?? `thumb ${i}`}
+                      className="h-full w-full"
+                      imgClassName="p-1"
+                    />
+                    {lc && (
+                      <span className="absolute bottom-0 left-0 right-0 truncate bg-black/50 px-1 py-0.5 text-[10px] text-white">
+                        {lc.text}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
             </div>
           )}
         </div>
@@ -337,6 +403,51 @@ export default function BookDetailPage() {
             {sellerBooks.slice(0, 4).map((b) => (
               <BookCard key={b.id} book={b} />
             ))}
+          </div>
+        </div>
+      )}
+
+      {/* Lightbox */}
+      {lightboxOpen && currentImg && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4"
+          onClick={() => setLightboxOpen(false)}
+        >
+          <button
+            onClick={() => setLightboxOpen(false)}
+            className="absolute top-4 right-4 rounded-full bg-white/10 p-2 text-white hover:bg-white/20"
+          >
+            <X size={24} />
+          </button>
+          {galleryImages.length > 1 && (
+            <>
+              <button
+                onClick={(e) => { e.stopPropagation(); navLightbox(-1); }}
+                className="absolute left-4 rounded-full bg-white/10 p-3 text-white hover:bg-white/20"
+              >
+                <ChevronLeft size={24} />
+              </button>
+              <button
+                onClick={(e) => { e.stopPropagation(); navLightbox(1); }}
+                className="absolute right-4 rounded-full bg-white/10 p-3 text-white hover:bg-white/20"
+              >
+                <ChevronRight size={24} />
+              </button>
+            </>
+          )}
+          <div className="max-w-3xl max-h-[85vh]" onClick={(e) => e.stopPropagation()}>
+            <BookImage
+              src={currentImg.url}
+              alt={bookRow.title}
+              className="max-w-full max-h-[80vh] rounded-xl bg-white/5"
+              imgClassName="p-2"
+            />
+            {currentLabel && (
+              <div className="mt-3 flex items-center justify-center gap-2 text-white">
+                <currentLabel.icon size={18} />
+                <span className="text-sm font-medium">{currentLabel.text}</span>
+              </div>
+            )}
           </div>
         </div>
       )}

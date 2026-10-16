@@ -2,9 +2,9 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { BookOpen, ArrowDownLeft, ArrowUpRight, Leaf, TrendingUp, Recycle, Clock, CheckCircle2, XCircle, Plus, Bell, Sparkles, Settings, Save, X, MapPin } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
-import { DEFAULT_BOOK_IMAGE } from '@/lib/storage';
 import { fetchBooksByOriginalOwner, fetchBooksBySeller, fetchTransactionsForUser, fetchNotifications, fetchBookRequests, updateProfile } from '@/lib/db';
 import { INDIAN_STATES } from '@/lib/states';
+import BookImage from '@/components/BookImage';
 import type { BookWithSeller, TransactionWithDetails, NotificationWithBook, BookRequestRow } from '@/lib/types';
 import StarRating from '@/components/StarRating';
 import Spinner from '@/components/Spinner';
@@ -206,11 +206,11 @@ export default function DashboardPage() {
                     to={`/book/${b.id}`}
                     className="flex items-center gap-3 rounded-xl border border-gray-100 p-3 hover:border-emerald-200 hover:bg-emerald-50/30 transition-colors"
                   >
-                    <img
-                      src={b.book_images?.[0]?.image_url || b.images?.[0] || DEFAULT_BOOK_IMAGE}
+                    <BookImage
+                      src={b.book_images?.[0]?.image_url || b.images?.[0] || null}
                       alt={b.title}
-                      onError={(e) => { (e.target as HTMLImageElement).src = DEFAULT_BOOK_IMAGE; }}
-                      className="h-14 w-14 rounded-lg object-cover"
+                      className="h-16 w-16 rounded-lg shrink-0"
+                      imgClassName="p-1"
                     />
                     <div className="flex-1 min-w-0">
                       <p className="font-medium text-gray-900 truncate">{b.title}</p>

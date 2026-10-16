@@ -30,6 +30,7 @@ export interface Book {
   condition: number; // 1-5
   sellerId: string;
   images: string[];
+  imageLabels: string[];
   description: string;
   distanceKm: number;
   listedDate: string;
