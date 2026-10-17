@@ -117,19 +117,24 @@ export default function BookDetailPage() {
   const mapPin = { x: 50 + (Number(bookRow.distance_km) % 20) - 10, y: 50 - (Number(bookRow.distance_km) % 15) + 5 };
 
   // Build gallery images from book_images (with labels) or fall back to legacy images array
+  // Sort front_cover to position 0 so it's the primary image shown on page load
   const galleryImages: GalleryImage[] = (() => {
     if (bookRow.book_images && bookRow.book_images.length > 0) {
-      const sorted = [...bookRow.book_images].sort((a, b) => a.position - b.position);
+      const sorted = [...bookRow.book_images].sort((a, b) => {
+        if (a.label === 'front_cover' && b.label !== 'front_cover') return -1;
+        if (b.label === 'front_cover' && a.label !== 'front_cover') return 1;
+        return a.position - b.position;
+      });
       return sorted.map((img: BookImageRow) => ({
         url: img.image_url,
         label: img.label ?? '',
       }));
     }
-    if (bookRow.images?.length) {
-      return bookRow.images.map((url) => ({ url, label: '' }));
-    }
     if (bookRow.isbn) {
       return [{ url: `https://covers.openlibrary.org/b/isbn/${bookRow.isbn}-L.jpg`, label: 'front_cover' }];
+    }
+    if (bookRow.images?.length) {
+      return bookRow.images.map((url) => ({ url, label: '' }));
     }
     return [{ url: '', label: '' }];
   })();

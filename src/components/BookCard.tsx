@@ -2,7 +2,6 @@ import { Link } from 'react-router-dom';
 import { MapPin, Eye } from 'lucide-react';
 import type { Book } from '@/data/types';
 import { getSellerById } from '@/data/sellers';
-import { BOOK_COVER_PLACEHOLDER } from '@/lib/storage';
 import BookImage from './BookImage';
 import StarRating from './StarRating';
 import AvatarImage from './AvatarImage';
@@ -17,7 +16,9 @@ const conditionLabels: Record<number, string> = {
 
 export default function BookCard({ book }: { book: Book }) {
   const seller = getSellerById(book.sellerId);
-  const coverSrc = book.images[0] || null;
+  // Use front_cover labeled image as primary; fall back to first image
+  const frontIdx = book.imageLabels?.findIndex((l) => l === 'front_cover') ?? -1;
+  const coverSrc = frontIdx >= 0 ? book.images[frontIdx] : (book.images[0] || null);
 
   return (
     <div className="group flex flex-col overflow-hidden rounded-2xl bg-white border border-gray-200 shadow-sm hover:shadow-lg hover:-translate-y-0.5 transition-all duration-200">

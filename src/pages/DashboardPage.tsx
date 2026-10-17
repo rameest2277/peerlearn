@@ -207,7 +207,7 @@ export default function DashboardPage() {
                     className="flex items-center gap-3 rounded-xl border border-gray-100 p-3 hover:border-emerald-200 hover:bg-emerald-50/30 transition-colors"
                   >
                     <BookImage
-                      src={b.book_images?.[0]?.image_url || b.images?.[0] || null}
+                      src={b.book_images?.find((img) => img.label === 'front_cover')?.image_url || b.book_images?.[0]?.image_url || b.images?.[0] || null}
                       alt={b.title}
                       className="h-16 w-16 rounded-lg shrink-0"
                       imgClassName="p-1"

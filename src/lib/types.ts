@@ -154,15 +154,21 @@ export function bookRowToBook(b: BookWithSeller): Book {
   let images: string[];
   let imageLabels: string[];
   if (b.book_images && b.book_images.length > 0) {
-    const sorted = b.book_images.sort((a, c) => a.position - c.position);
+    // Sort front_cover to position 0 so it's always the primary thumbnail,
+    // then preserve original position order for the rest.
+    const sorted = [...b.book_images].sort((a, c) => {
+      if (a.label === 'front_cover' && c.label !== 'front_cover') return -1;
+      if (c.label === 'front_cover' && a.label !== 'front_cover') return 1;
+      return a.position - c.position;
+    });
     images = sorted.map((img) => img.image_url);
     imageLabels = sorted.map((img) => img.label ?? '');
-  } else if (b.images?.length) {
-    images = b.images;
-    imageLabels = b.images.map(() => '');
   } else if (b.isbn) {
     images = [`https://covers.openlibrary.org/b/isbn/${b.isbn}-L.jpg`];
     imageLabels = ['front_cover'];
+  } else if (b.images?.length) {
+    images = b.images;
+    imageLabels = b.images.map(() => '');
   } else {
     images = [];
     imageLabels = [];
