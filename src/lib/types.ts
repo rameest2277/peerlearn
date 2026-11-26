@@ -163,12 +163,14 @@ export function bookRowToBook(b: BookWithSeller): Book {
     });
     images = sorted.map((img) => img.image_url);
     imageLabels = sorted.map((img) => img.label ?? '');
+  } else if (b.images?.length) {
+    // Seller-provided image URLs come first; the ISBN cover guess can return a
+    // blank 1x1 GIF for books OpenLibrary has no photo for, so only use it as a fallback.
+    images = b.images;
+    imageLabels = b.images.map(() => '');
   } else if (b.isbn) {
     images = [`https://covers.openlibrary.org/b/isbn/${b.isbn}-L.jpg`];
     imageLabels = ['front_cover'];
-  } else if (b.images?.length) {
-    images = b.images;
-    imageLabels = b.images.map(() => '');
   } else {
     images = [];
     imageLabels = [];
