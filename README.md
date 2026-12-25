@@ -1,75 +1,127 @@
-# PeerLearn
+<p align="center">
+  <img src="assets/banner.png" alt="PeerLearn banner" width="100%">
+</p>
 
-PeerLearn is a student-first marketplace for buying, selling, and passing on used
-textbooks. Students list the books they no longer need with real photos, and other
-students find them by course code, title, or author — keeping textbooks in circulation
-and money in students' pockets.
+<p align="center">
+  <img src="assets/logo.png" alt="PeerLearn logo" width="120">
+</p>
 
-## Features
+<h1 align="center">PeerLearn</h1>
 
-- **Search & discovery** — browse listings and filter by course code, title, author,
-  price, book condition, and distance from you. Sort by price, seller rating, or
-  nearest first.
-- **Book listings** — sellers upload real photos of their copy (front cover, back
-  cover, index pages) along with clear book/course details: title, author, edition,
-  ISBN, subject, condition, and price. Books can also be listed for free.
-- **Requests & AI matching** — students post a "wanted" request for a book they need.
-  When a matching listing appears, the matcher notifies the requester (with optional
-  WhatsApp delivery).
-- **Marketplace trust** — seller profiles with ratings, buyer reviews, and transaction
-  history so students can buy with confidence.
-- **Impact tracking** — live stats on books listed, money saved, books circulated, and
-  estimated CO2 saved by reusing textbooks instead of buying new.
-- **Student accounts** — email/password sign-up and sign-in, student dashboards, and
-  customizable avatars.
+<p align="center">
+  <b>A student-first marketplace to buy, sell and pass on used textbooks.</b>
+</p>
 
-## Tech stack
+<p align="center">
+  <img src="https://img.shields.io/badge/Vite-646CFF?logo=vite&logoColor=white" alt="Vite">
+  <img src="https://img.shields.io/badge/React-20232A?logo=react&logoColor=61DAFB" alt="React">
+  <img src="https://img.shields.io/badge/TypeScript-3178C6?logo=typescript&logoColor=white" alt="TypeScript">
+  <img src="https://img.shields.io/badge/Tailwind_CSS-06B6D4?logo=tailwindcss&logoColor=white" alt="Tailwind CSS">
+  <img src="https://img.shields.io/badge/Supabase-3FCF8E?logo=supabase&logoColor=white" alt="Supabase">
+</p>
 
-- [Vite](https://vitejs.dev/) + [React](https://react.dev/) + [TypeScript](https://www.typescriptlang.org/)
-- [Tailwind CSS](https://tailwindcss.com/) for styling
-- [Supabase](https://supabase.com/) for the database, authentication, file storage
-  (book photos and avatars), and edge functions (AI match notifications)
-- [Lucide](https://lucide.dev/) icons
+<p align="center">
+  <a href="#-features">Features</a> •
+  <a href="#-screenshots">Screenshots</a> •
+  <a href="#%EF%B8%8F-getting-started">Getting Started</a> •
+  <a href="#-contributing">Contributing</a>
+</p>
 
-## Pages
+---
+
+## 📖 About
+
+Students list the books they no longer need with real photos, and others find them by course code, title or author. This keeps textbooks in circulation and money in students' pockets.
+
+## ✨ Features
+
+- 🔍 **Search and discovery:** filter by course code, title, author, price, condition and distance. Sort by price, seller rating or nearest first.
+- 📚 **Book listings:** real photos (front, back, index pages) with title, author, edition, ISBN, subject, condition and price. Books can also be free.
+- 🤖 **Requests and AI matching:** post a "wanted" request and get notified when a match is listed, with optional WhatsApp delivery.
+- ⭐ **Marketplace trust:** seller ratings, buyer reviews and transaction history.
+- 🌱 **Impact tracking:** books listed and circulated, money saved and estimated CO2 saved.
+- 👤 **Student accounts:** email sign-up, personal dashboards and custom avatars.
+
+## 📸 Screenshots
+
+| | | |
+|---|---|---|
+| ![PeerLearn screenshot 1](assets/peerlearner%20photo.png) | ![PeerLearn screenshot 2](assets/Peer%20learner%201%20photo.png) | ![PeerLearn screenshot 3](assets/Peer%20learner%202%20photo.png) |
+
+## 🛠️ Tech Stack
+
+| Layer | Technology |
+|---|---|
+| Frontend | Vite, React, TypeScript |
+| Styling | Tailwind CSS |
+| Backend | Supabase (database, auth, storage, edge functions) |
+| Icons | Lucide |
+
+## 🗺️ Pages
 
 | Route | Purpose |
-| --- | --- |
-| `/` | Home / landing page |
-| `/search` | Search and filter all book listings |
-| `/book/:id` | Book detail page with photos, seller info, and request flow |
-| `/list` | List a book for sale (with photo upload) |
-| `/requests` | Post and manage "wanted" book requests |
-| `/impact` | Marketplace-wide sustainability stats |
-| `/profile/:id` | Seller profile with ratings and reviews |
-| `/dashboard` | Personal dashboard: your listings, requests, and activity |
+|---|---|
+| `/` | Landing page |
+| `/search` | Search and filter listings |
+| `/book/:id` | Book details, seller info and request flow |
+| `/list` | List a book with photos |
+| `/requests` | Post and manage wanted books |
+| `/impact` | Sustainability stats |
+| `/profile/:id` | Seller profile and reviews |
+| `/dashboard` | Your listings, requests and activity |
 | `/login`, `/signup` | Authentication |
 
-## Getting started
+## ⚙️ Getting Started
+
+**Requirements:** [Node.js](https://nodejs.org) and Git.
 
 ```bash
+git clone https://github.com/rameest2277/peerlearn.git
+cd peerlearn
 npm install
 npm run dev
 ```
 
-The app connects to a Supabase project for data, auth, and storage. Environment
-variables (`VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`) are pre-configured in `.env`.
+Then open the address shown in the terminal.
 
-Database schema lives in `supabase/migrations/`; the AI match notifier edge function
-lives in `supabase/functions/match-notify/`.
+**Environment variables** (in `.env`):
 
-## Project principles
+```env
+VITE_SUPABASE_URL=your-project-url
+VITE_SUPABASE_ANON_KEY=your-anon-key
+```
 
-PeerLearn is built student-first:
+## 📁 Folder Structure
 
-- **Simple and mobile-friendly** — designed for a phone in one hand between classes.
-- **Real photos, honest details** — listings show what the seller actually uploaded;
-  no fake stock photos or invented book data.
-- **Sustainable by design** — every feature encourages textbooks to be reused rather
-  than discarded.
-- **Connect buyers and sellers** — search, matching, and notifications exist to
-  shorten the path between a student who wants a book and a student who has one.
+```
+peerlearn/
+├── assets/                 # banner, logo, screenshots
+├── src/                    # React app
+├── supabase/
+│   ├── migrations/         # database schema
+│   └── functions/
+│       └── match-notify/   # AI match notifications
+├── package.json
+└── README.md
+```
 
-## License
+## 💡 Project Principles
 
-All rights reserved. This project is not licensed for redistribution.
+- **Mobile-friendly:** designed for a phone in one hand between classes.
+- **Honest listings:** real photos, no stock images or invented book data.
+- **Sustainable:** every feature encourages reuse.
+- **Connected:** shorten the path between buyer and seller.
+
+## 🚀 Future Improvements
+
+- [ ] In-app chat between buyers and sellers
+- [ ] College-wise listing filters
+- [ ] ISBN barcode scanning to fill book details
+
+## 🤝 Contributing
+
+1. Fork the repository.
+2. Create a branch: `git checkout -b feature/your-feature`
+3. Commit: `git commit -m "Add your feature"`
+4. Push: `git push origin feature/your-feature`
+5. Open a pull request.
